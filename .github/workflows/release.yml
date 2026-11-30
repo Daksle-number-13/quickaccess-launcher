@@ -1,12 +1,16 @@
 name: Release
 
-# Pushing a vX.Y.Z tag builds the release EXE on a clean Windows runner
-# with build-rust.ps1 (exact tag, clean tree, tests, smoke test) and
-# publishes the three files with docs/release-notes/vX.Y.Z.md as the notes.
+# Builds the release EXE on a clean Windows runner with build-rust.ps1
+# (exact tag, clean tree, tests, smoke test) and publishes the three files
+# with docs/release-notes/vX.Y.Z.md as the notes. It runs when a vX.Y.Z tag
+# is pushed, or when main changes rust/Cargo.toml to a version that has no
+# release yet; then the workflow creates the tag itself.
 
 on:
   push:
     tags: ["v*.*.*"]
+    branches: [main]
+    paths: ["rust/Cargo.toml", ".github/workflows/release.yml"]
 
 permissions:
   contents: write
@@ -19,15 +23,35 @@ jobs:
       - name: Check out the tagged source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
+      - name: Decide the release tag
+        id: tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $cargo = Get-Content -LiteralPath rust/Cargo.toml -Raw -Encoding UTF8
+          if ($cargo -notmatch '(?m)^version = "([0-9]+\.[0-9]+\.[0-9]+)"') { throw "No version in rust/Cargo.toml" }
+          $tag = "v$($Matches[1])"
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne $tag) { throw "Tag $env:GITHUB_REF_NAME does not match Cargo version $tag" }
+          gh release view $tag *> $null
+          $exists = $LASTEXITCODE -eq 0
+          $global:LASTEXITCODE = 0
+          if ($exists) { Write-Output "Release $tag already exists; nothing to do." }
+          elseif ($env:GITHUB_REF_TYPE -ne "tag") { git tag $tag; if ($LASTEXITCODE -ne 0) { throw "git tag failed" } }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "skip=$($exists.ToString().ToLower())" >> $env:GITHUB_OUTPUT
+
       - name: Build, test and smoke-test the release executable
+        if: steps.tag.outputs.skip != 'true'
         shell: pwsh
         run: .\build-rust.ps1 -Clean -SmokeTest
 
       - name: Publish the GitHub Release
+        if: steps.tag.outputs.skip != 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ steps.tag.outputs.tag }}
         run: |
           $notesSource = "docs/release-notes/$env:TAG.md"
           if (-not (Test-Path -LiteralPath $notesSource)) { throw "Missing $notesSource" }
@@ -62,5 +86,5 @@ jobs:
           Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8NoBOM
           $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json") -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
           if ($files.Count -ne 3) { throw "Expected 3 release files, found $($files.Count)" }
-          gh release create $env:TAG @files --title "QuickAccess $env:TAG" --notes-file release-notes.md --verify-tag
+          gh release create $env:TAG @files --title "QuickAccess $env:TAG" --notes-file release-notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
