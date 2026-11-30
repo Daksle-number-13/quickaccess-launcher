@@ -77,10 +77,6 @@ jobs:
           $process = Start-Process -FilePath dist\QuickAccess.exe -ArgumentList '--capture', "`"$($captures.FullName)`"" -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "capture exited with $($process.ExitCode)" }
           Get-ChildItem captures
-          Compress-Archive -Path captures\*.png -DestinationPath captures.zip
-          Write-Output "CAPTURES-BEGIN"
-          [Convert]::ToBase64String([IO.File]::ReadAllBytes("captures.zip")) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { Write-Output "CAP:$_" }
-          Write-Output "CAPTURES-END"
 
       - name: Upload screen captures
         uses: actions/upload-artifact@v4
