@@ -66,11 +66,12 @@ class TrayTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             create_tray_icon(8)
 
-    def test_generated_icon_contains_blue_and_white_signature(self) -> None:
+    def test_generated_icon_contains_dark_and_yellow_signature(self) -> None:
         icon = create_tray_icon(64)
         opaque = [pixel for pixel in icon.get_flattened_data() if pixel[3] > 240]
-        self.assertTrue(any(red < 40 and blue > 150 for red, _green, blue, _alpha in opaque))
-        self.assertTrue(any(red > 245 and green > 245 and blue > 245 for red, green, blue, _alpha in opaque))
+        # DAKSLE brand: near-black #1A1C20 background with a #FFD60A yellow D.
+        self.assertTrue(any(max(red, green, blue) < 45 for red, green, blue, _alpha in opaque))
+        self.assertTrue(any(red > 230 and green > 190 and blue < 60 for red, green, blue, _alpha in opaque))
 
     def test_menu_callbacks_only_enqueue_commands(self) -> None:
         bus = CommandBus()

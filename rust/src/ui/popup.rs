@@ -865,7 +865,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
         painter.text(
             badge,
             &format!("{}개", frame.results.len()),
-            TextStyle::new(10.0, true, palette.accent).centered(),
+            TextStyle::new(10.0, true, palette.accent_ink).centered(),
         );
         let after_mark = left + 30.0 + 9.0;
         // Keep a usable search field on the narrowest two-column panel.
@@ -883,7 +883,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
     let field = R::new(field_left, top + 5.0, (field_right - field_left).max(40.0), 32.0);
     painter.fill(field, 10.0, palette.surface_alt);
     let focused = kit.focus == Some(W_SEARCH);
-    painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.accent } else { palette.border });
+    painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
 
     let icon_size = if frame.compact { 14.0 } else { 15.0 };
     button(
@@ -930,7 +930,7 @@ fn paint_card(
     let needs_clip = !viewport.encloses(card);
     let body = |painter: &Painter<'_>| {
         painter.fill(card, CARD_RADIUS, if hovered { hover } else { normal });
-        painter.stroke(card, CARD_RADIUS, 1.0, if focused { palette.accent } else { border });
+        painter.stroke(card, CARD_RADIUS, 1.0, if focused { palette.focus } else { border });
         painter.fill(tile, 10.0, if broken { palette.surface } else { palette.accent_soft });
         let name = R::new(card.x + 49.0, card.y + 11.0, card.w - 57.0, 24.0);
         painter.text(name, &item.name, TextStyle::new(11.0, true, palette.text).valign(Align::End));
@@ -947,7 +947,7 @@ fn paint_card(
                 ItemType::Folder => GLYPH_FOLDER,
                 ItemType::File => GLYPH_FILE,
             };
-            painter.text(tile, glyph, TextStyle::new(16.0, false, if broken { border } else { palette.accent }).icon());
+            painter.text(tile, glyph, TextStyle::new(16.0, false, if broken { border } else { palette.accent_ink }).icon());
         }
     };
     if needs_clip {

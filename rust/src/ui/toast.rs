@@ -195,6 +195,12 @@ impl Toast {
 
     pub fn paint(&mut self, palette: &Palette) {
         let (color, symbol) = self.kind.style(palette);
+        // Yellow is a fill on the light look, never text.
+        let (ink, on_fill) = if self.kind == ToastKind::Info {
+            (palette.accent_ink, palette.on_accent)
+        } else {
+            (color, if palette.dark { palette.bg } else { palette.white })
+        };
         let (width, height) = (self.width, self.height);
         let text_width = self.text_width();
         let message = self.message.clone();
@@ -210,7 +216,7 @@ impl Toast {
             painter.fill(R::new(4.0, 5.0, 4.0, height - 10.0), 2.0, color);
             let badge = R::new(20.0, (height - 26.0) / 2.0, 26.0, 26.0);
             painter.fill(badge, 13.0, palette.surface_alt);
-            painter.text(badge, symbol, TextStyle::new(13.0, true, color).centered());
+            painter.text(badge, symbol, TextStyle::new(13.0, true, ink).centered());
             let measured = painter.graphics.measure(&message, 11.0, false, text_width, true).1;
             let text = R::new(56.0, ((height - measured) / 2.0).max(6.0), text_width, measured.min(height - 12.0));
             painter.text(text, &message, TextStyle::new(11.0, false, palette.text).wrapped());
@@ -219,7 +225,7 @@ impl Toast {
                 let style = ButtonStyle {
                     fill: Some(color),
                     hover: color,
-                    text: if palette.dark { palette.bg } else { palette.white },
+                    text: on_fill,
                     ..ButtonStyle::primary(palette)
                 }
                 .sized(10.0)

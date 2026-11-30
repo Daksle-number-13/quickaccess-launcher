@@ -91,7 +91,7 @@ pub enum Tone {
 fn tone_color(tone: Tone, palette: &Palette) -> Color {
     match tone {
         Tone::Muted => palette.muted,
-        Tone::Accent => palette.accent,
+        Tone::Accent => palette.accent_ink,
         Tone::Warning => palette.warning,
     }
 }
@@ -766,16 +766,18 @@ impl Frame<'_> {
             let hovered = kit.hover == Some(id);
             if active {
                 painter.fill(rect, 10.0, palette.accent_soft);
+                // Brand bar on the selected page, the way the icon underlines its D.
+                painter.fill(R::new(rect.x + 4.0, rect.y + 10.0, 4.0, rect.h - 20.0), 2.0, palette.accent);
             } else if hovered {
                 painter.fill(rect, 10.0, palette.surface_hover);
             }
             if kit.focus == Some(id) {
-                painter.stroke(rect, 10.0, 2.0, palette.accent);
+                painter.stroke(rect, 10.0, 2.0, palette.focus);
             }
             painter.text(
-                rect.inset(12.0, 0.0),
+                rect.inset(14.0, 0.0),
                 label,
-                TextStyle::new(12.0, true, if active { palette.accent } else { palette.muted }),
+                TextStyle::new(12.0, true, if active { palette.accent_ink } else { palette.muted }),
             );
         }
         if !self.compact && self.height > 400.0 {
@@ -906,7 +908,7 @@ impl Frame<'_> {
         let center_y = viewport.y + viewport.h / 2.0;
         let plus = R::new(viewport.x + viewport.w / 2.0 - 23.0, center_y - 66.0, 46.0, 46.0);
         painter.fill(plus, 14.0, palette.accent_soft);
-        painter.text(plus, "＋", TextStyle::new(24.0, false, palette.accent).centered());
+        painter.text(plus, "＋", TextStyle::new(24.0, false, palette.accent_ink).centered());
         let title = if self.ultra { "항목이 없습니다" } else { "아직 등록된 바로가기가 없습니다" };
         let hint = if self.ultra {
             "위 버튼에서 추가하세요."
@@ -973,7 +975,7 @@ impl Frame<'_> {
             painter.stroke(rect, 11.0, 1.0, palette.border);
             let tile = R::new(rect.x + 12.0, rect.y + 11.0, 40.0, 40.0);
             painter.fill(tile, 10.0, palette.accent_soft);
-            painter.text(tile, glyph, TextStyle::new(17.0, false, palette.accent).icon());
+            painter.text(tile, glyph, TextStyle::new(17.0, false, palette.accent_ink).icon());
             painter.text(
                 R::new(text_left, rect.y + 11.0, text_width, 22.0),
                 &name,
@@ -1113,7 +1115,7 @@ impl Frame<'_> {
             painter.text(label_rect, field_labels[index], TextStyle::new(10.0, true, palette.muted));
             painter.fill(field, 9.0, palette.surface_alt);
             let focused = kit.focus == Some(ids[index]);
-            painter.stroke(field, 9.0, if focused { 2.0 } else { 1.0 }, if focused { palette.accent } else { palette.border });
+            painter.stroke(field, 9.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
             edit_rects[index] = Some(field);
         }
         let apply = if narrow {
