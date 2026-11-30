@@ -10,7 +10,7 @@ git tag v3.0.0
 .\build-rust.ps1 -Clean -SmokeTest
 ```
 
-v3.1.0부터는 `v버전` 태그를 GitHub에 올리면 `.github/workflows/release.yml`이
+v3.1.0부터는 `rust/Cargo.toml` 버전을 올린 변경이 main에 들어가거나 `v버전` 태그를 GitHub에 올리면 `.github/workflows/release.yml`이
 깨끗한 Windows 환경에서 같은 명령으로 빌드하고, `docs/release-notes/v버전.md`를
 본문으로 GitHub Release를 만들어 세 파일을 올립니다. 본문 끝에는 EXE 크기,
 SHA-256, 서명 상태, 소스 커밋이 자동으로 붙습니다.
