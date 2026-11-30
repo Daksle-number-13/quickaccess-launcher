@@ -56,7 +56,7 @@ jobs:
           $notesSource = "docs/release-notes/$env:TAG.md"
           if (-not (Test-Path -LiteralPath $notesSource)) { throw "Missing $notesSource" }
           $manifest = Get-Content -LiteralPath dist\QuickAccess.release.json -Raw | ConvertFrom-Json
-          if (-not $manifest.release_eligible) { throw "The build is not release eligible." }
+          if (-not $manifest.build.release_eligible) { throw "The build is not release eligible." }
           $exe = Get-Item -LiteralPath dist\QuickAccess.exe
           $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
           $signature = (Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status
