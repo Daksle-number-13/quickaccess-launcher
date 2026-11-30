@@ -69,3 +69,18 @@ jobs:
       - name: Test, build and smoke-test the release executable
         shell: pwsh
         run: .\build-rust.ps1 -Clean -SmokeTest -AllowDirty
+
+      - name: Capture every screen for visual review
+        shell: pwsh
+        run: |
+          $captures = New-Item -ItemType Directory -Force -Path captures
+          $process = Start-Process -FilePath dist\QuickAccess.exe -ArgumentList '--capture', "`"$($captures.FullName)`"" -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "capture exited with $($process.ExitCode)" }
+          Get-ChildItem captures
+
+      - name: Upload screen captures
+        uses: actions/upload-artifact@v4
+        with:
+          name: screen-captures
+          path: captures/*.png
+          retention-days: 14

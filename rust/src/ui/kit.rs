@@ -124,7 +124,7 @@ impl ButtonStyle {
         Self {
             fill: Some(palette.accent),
             hover: palette.accent_hover,
-            text: if palette.dark { palette.bg } else { palette.white },
+            text: palette.on_accent,
             border: None,
             radius: 9.0,
             size: 11.0,
@@ -137,7 +137,7 @@ impl ButtonStyle {
         Self {
             fill: Some(palette.accent_soft),
             hover: palette.surface_hover,
-            text: palette.accent,
+            text: palette.accent_ink,
             ..Self::primary(palette)
         }
     }
@@ -209,7 +209,7 @@ pub fn button(
         painter.stroke(rect, style.radius, 1.0, border);
     }
     if kit.focus == Some(id) {
-        painter.stroke(rect, style.radius, 2.0, palette.accent);
+        painter.stroke(rect, style.radius, 2.0, palette.focus);
     }
     let mut color = style.text;
     if !enabled {
@@ -235,9 +235,10 @@ pub fn switch(painter: &Painter<'_>, kit: &mut Kit, palette: &Palette, id: Wid, 
     };
     painter.fill(track, 11.0, color);
     let knob_x = if on { track.right() - 19.0 } else { track.x + 3.0 };
-    painter.fill(R::new(knob_x, track.y + 3.0, 16.0, 16.0), 8.0, palette.white);
+    let knob = if on { palette.on_accent } else { palette.white };
+    painter.fill(R::new(knob_x, track.y + 3.0, 16.0, 16.0), 8.0, knob);
     if kit.focus == Some(id) {
-        painter.stroke(track.inset(-2.0, -2.0), 13.0, 2.0, palette.accent);
+        painter.stroke(track.inset(-2.0, -2.0), 13.0, 2.0, palette.focus);
     }
 }
 
@@ -266,15 +267,9 @@ pub fn segmented(
             painter.fill(cell, 7.0, palette.surface_hover);
         }
         if kit.focus == Some(id) {
-            painter.stroke(cell, 7.0, 2.0, palette.accent);
+            painter.stroke(cell, 7.0, 2.0, palette.focus);
         }
-        let color = if !active {
-            palette.text
-        } else if palette.dark {
-            palette.bg
-        } else {
-            palette.white
-        };
+        let color = if active { palette.on_accent } else { palette.text };
         painter.text(cell, label, TextStyle::new(11.0, true, color).centered());
     }
 }

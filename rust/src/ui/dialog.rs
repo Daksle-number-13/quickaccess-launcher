@@ -108,7 +108,7 @@ impl DialogState<'_> {
             let border = if error.is_some() {
                 palette.danger
             } else if focused {
-                palette.accent
+                palette.focus
             } else {
                 palette.border
             };
