@@ -2,7 +2,7 @@
 
 이 프로젝트는 [Semantic Versioning](https://semver.org/)을 따릅니다.
 
-## 다음 버전 (작업 중)
+## 3.1.0 — 2026-12-01
 
 ### 바뀐 점
 

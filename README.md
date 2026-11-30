@@ -9,13 +9,14 @@
 `QuickAccess.exe`를 다운로드하면 설치 없이 바로 실행할 수 있습니다. Windows 10/11
 x64를 지원하며, Python이나 Visual C++ 재배포 패키지가 필요하지 않습니다.
 
-현재 공개판은 **v3.0.0 (2026-11-06)**입니다. 앱 전체를 Rust로 다시 만든 버전으로,
-기존 설정을 그대로 쓰며 실행이 약 16배 빠르고 EXE는 약 1/10 크기입니다. 최신 버전
+현재 공개판은 **v3.1.0 (2026-12-01)**입니다. DAKSLE 아이콘과 노란색 브랜드 색으로
+화면을 새로 꾸몄습니다. v3.0.0부터 앱 전체가 Rust로 만들어져 기존 설정을 그대로 쓰며
+실행이 약 16배 빠르고 EXE는 약 1/10 크기입니다. 최신 버전
 페이지에서 `QuickAccess.exe`, 무결성 manifest와 제3자 라이선스 묶음을 함께 받을 수
 있습니다.
 
-- [v3.0.0 QuickAccess.exe 바로 받기](https://github.com/Daksle-number-13/quickaccess-launcher/releases/download/v3.0.0/QuickAccess.exe)
-- [v3.0.0 Release 및 변경 내용](https://github.com/Daksle-number-13/quickaccess-launcher/releases/tag/v3.0.0)
+- [v3.1.0 QuickAccess.exe 바로 받기](https://github.com/Daksle-number-13/quickaccess-launcher/releases/download/v3.1.0/QuickAccess.exe)
+- [v3.1.0 Release 및 변경 내용](https://github.com/Daksle-number-13/quickaccess-launcher/releases/tag/v3.1.0)
 - 이전 Python 판: [v2.0.2](https://github.com/Daksle-number-13/quickaccess-launcher/releases/tag/v2.0.2)
 
 Rust 소스는 [`rust/`](rust/README.md)에 있고, 바뀐 점은 [변경 기록](CHANGELOG.md)에

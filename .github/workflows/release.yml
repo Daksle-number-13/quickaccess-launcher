@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a vX.Y.Z tag builds the release EXE on a clean Windows runner
+# with build-rust.ps1 (exact tag, clean tree, tests, smoke test) and
+# publishes the three files with docs/release-notes/vX.Y.Z.md as the notes.
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out the tagged source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Build, test and smoke-test the release executable
+        shell: pwsh
+        run: .\build-rust.ps1 -Clean -SmokeTest
+
+      - name: Publish the GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          $notesSource = "docs/release-notes/$env:TAG.md"
+          if (-not (Test-Path -LiteralPath $notesSource)) { throw "Missing $notesSource" }
+          $manifest = Get-Content -LiteralPath dist\QuickAccess.release.json -Raw | ConvertFrom-Json
+          if (-not $manifest.release_eligible) { throw "The build is not release eligible." }
+          $exe = Get-Item -LiteralPath dist\QuickAccess.exe
+          $hash = (Get-FileHash -LiteralPath $exe.FullName -Algorithm SHA256).Hash
+          $signature = (Get-AuthenticodeSignature -LiteralPath $exe.FullName).Status
+          $commit = (git rev-parse HEAD).Trim()
+          $fence = '```'
+          $notes = @(
+            (Get-Content -LiteralPath $notesSource -Raw -Encoding UTF8).TrimEnd()
+            ""
+            "### 파일 검증"
+            ""
+            "**Authenticode: $signature**. 코드 서명 인증서가 적용되지 않았으면 Windows SmartScreen 경고가 나올 수 있습니다."
+            ""
+            "``QuickAccess.exe`` 크기: **$('{0:N0}' -f $exe.Length) bytes**"
+            ""
+            "SHA-256:"
+            ""
+            "${fence}text"
+            $hash
+            $fence
+            ""
+            "소스 커밋: ``$commit``"
+            ""
+            "빌드: [GitHub Actions 실행 기록]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/actions/runs/$env:GITHUB_RUN_ID)"
+            ""
+            "[전체 변경 기록]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:TAG/CHANGELOG.md)"
+          ) -join "`n"
+          Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8NoBOM
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json") -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
+          if ($files.Count -ne 3) { throw "Expected 3 release files, found $($files.Count)" }
+          gh release create $env:TAG @files --title "QuickAccess $env:TAG" --notes-file release-notes.md --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

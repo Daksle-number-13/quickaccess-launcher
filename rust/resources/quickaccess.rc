@@ -5,8 +5,8 @@
 1 24 "quickaccess.manifest"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 3,0,0,0
- PRODUCTVERSION 3,0,0,0
+ FILEVERSION 3,1,0,0
+ PRODUCTVERSION 3,1,0,0
  FILEFLAGSMASK 0x3fL
  FILEFLAGS 0x0L
  FILEOS 0x40004L
@@ -19,12 +19,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Daksle"
             VALUE "FileDescription", "QuickAccess Launcher"
-            VALUE "FileVersion", "3.0.0.0"
+            VALUE "FileVersion", "3.1.0.0"
             VALUE "InternalName", "QuickAccess"
             VALUE "LegalCopyright", "Copyright 2026 Daksle"
             VALUE "OriginalFilename", "QuickAccess.exe"
             VALUE "ProductName", "QuickAccess Launcher"
-            VALUE "ProductVersion", "3.0.0.0"
+            VALUE "ProductVersion", "3.1.0.0"
         END
     END
     BLOCK "VarFileInfo"
