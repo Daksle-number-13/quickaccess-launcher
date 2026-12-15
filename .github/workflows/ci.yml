@@ -122,6 +122,14 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "capture exited with $($process.ExitCode)" }
           Get-ChildItem captures
 
+      - name: TEMP print captures
+        shell: pwsh
+        run: |
+          Compress-Archive -Path captures\popup-light.png, captures\popup-files-light.png, captures\popup-files-dark.png, captures\popup-files-admin-light.png -DestinationPath cap.zip
+          Write-Output "CAPSTART"
+          [Convert]::ToBase64String([IO.File]::ReadAllBytes("cap.zip"))
+          Write-Output "CAPEND"
+
       - name: Upload screen captures
         uses: actions/upload-artifact@v4
         with:
