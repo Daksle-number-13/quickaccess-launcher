@@ -70,6 +70,15 @@ jobs:
         shell: pwsh
         run: .\build-rust.ps1 -Clean -SmokeTest -AllowDirty
 
+      - name: Check PC file search on a real NTFS drive
+        shell: pwsh
+        run: |
+          # GitHub's Windows runners are elevated, so the MFT index can run here.
+          $report = Join-Path $env:RUNNER_TEMP "file-search.json"
+          $process = Start-Process -FilePath dist\QuickAccess.exe -ArgumentList '--file-search-check', "`"$report`"" -PassThru -Wait
+          Get-Content -LiteralPath $report
+          if ($process.ExitCode -ne 0) { throw "file search check exited with $($process.ExitCode)" }
+
       - name: Capture every screen for visual review
         shell: pwsh
         run: |

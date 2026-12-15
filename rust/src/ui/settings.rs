@@ -25,6 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::app::{dispatch, with_app, Action};
 use crate::diagnostics::{APP_AUTHOR, APP_VERSION};
+use crate::filesearch::Status as FileStatus;
 use crate::geometry::{center_in_work_area, settings_dimensions, Size};
 use crate::hotkey::describe_conflict_risk;
 use crate::model::{AppearanceMode, ItemType, LauncherConfig, LauncherItem};
@@ -58,6 +59,9 @@ const W_EXPORT: Wid = 56;
 const W_DIAGNOSTICS: Wid = 57;
 const W_EXIT: Wid = 58;
 const W_SCROLL: Wid = 59;
+const W_FILE_SEARCH: Wid = 60;
+const W_ELEVATE: Wid = 61;
+const W_CHECK_NOW: Wid = 62;
 const W_ROW: Wid = 1000;
 const ROW_ACTIONS: Wid = 4;
 
@@ -78,6 +82,21 @@ pub fn registration_text(status: Option<&RegistrationStatus>) -> (&'static str, 
         Some(RegistrationState::Stale) => ("실제 상태 · 이전 경로", Tone::Warning),
         Some(RegistrationState::Unreadable) => ("실제 상태 · 확인 불가", Tone::Warning),
         None => ("실제 상태 · 확인 전", Tone::Muted),
+    }
+}
+
+/// The status pill of the PC file search card.
+pub fn file_status_text(enabled: bool, status: &FileStatus) -> (String, Tone) {
+    use crate::ui::popup::group_digits;
+    if !enabled {
+        return ("꺼짐".to_string(), Tone::Muted);
+    }
+    match status {
+        FileStatus::Ready { files } => (format!("사용 중 · {}개", group_digits(*files)), Tone::Accent),
+        FileStatus::Indexing { files } => (format!("목록 만드는 중 · {}개", group_digits(*files)), Tone::Muted),
+        FileStatus::NeedsAdmin => ("관리자 권한 필요".to_string(), Tone::Warning),
+        FileStatus::Failed(_) => ("사용할 수 없음".to_string(), Tone::Warning),
+        FileStatus::Off => ("준비 중".to_string(), Tone::Muted),
     }
 }
 
@@ -125,6 +144,7 @@ pub struct Settings {
     dragging_scroll: bool,
     hotkeys_dirty: bool,
     startup_status: Option<RegistrationStatus>,
+    file_status: FileStatus,
     pub transfer_note: Option<(String, Tone)>,
     pub diagnostics_note: Option<(String, Tone)>,
     edit_font: Option<EditFont>,
@@ -159,7 +179,7 @@ impl Settings {
             let hwnd = CreateWindowExW(
                 WS_EX_APPWINDOW,
                 w!("QuickAccessSettings"),
-                w!("QuickAccess"),
+                w!("DAKSLE DockFind"),
                 WS_OVERLAPPEDWINDOW,
                 100,
                 100,
@@ -204,6 +224,7 @@ impl Settings {
                 dragging_scroll: false,
                 hotkeys_dirty: false,
                 startup_status: None,
+                file_status: FileStatus::Off,
                 transfer_note: None,
                 diagnostics_note: None,
                 edit_font: None,
@@ -228,6 +249,10 @@ impl Settings {
 
     pub fn set_startup_status(&mut self, status: Option<RegistrationStatus>) {
         self.startup_status = status;
+    }
+
+    pub fn set_file_status(&mut self, status: FileStatus) {
+        self.file_status = status;
     }
 
     /// Load current values. Unapplied hotkey edits are preserved.
@@ -397,6 +422,7 @@ impl Settings {
             scroll: self.scroll.get(&self.page).copied().unwrap_or(0.0),
             warnings,
             startup: self.startup_status.as_ref(),
+            file_status: &self.file_status,
             transfer_note: self.transfer_note.as_ref(),
             diagnostics_note: self.diagnostics_note.as_ref(),
             ellipsis: &mut self.ellipsis_cache,
@@ -564,6 +590,9 @@ impl Settings {
             W_ADD_LINK => vec![Action::AddLink],
             W_STARTUP => vec![Action::SetStartup(!config.run_on_startup)],
             W_UPDATES => vec![Action::SetUpdates(!config.check_updates)],
+            W_FILE_SEARCH => vec![Action::SetFileSearch(!config.file_search)],
+            W_ELEVATE => vec![Action::RestartElevated],
+            W_CHECK_NOW => vec![Action::CheckUpdateNow],
             W_APPLY_HOTKEYS => {
                 let (panel, quick) = self.hotkey_values();
                 vec![Action::ApplyHotkeys(panel, quick)]
@@ -668,6 +697,7 @@ struct Frame<'a> {
     scroll: f32,
     warnings: Vec<&'a str>,
     startup: Option<&'a RegistrationStatus>,
+    file_status: &'a FileStatus,
     transfer_note: Option<&'a (String, Tone)>,
     diagnostics_note: Option<&'a (String, Tone)>,
     ellipsis: &'a mut HashMap<(String, u32), String>,
@@ -728,14 +758,10 @@ impl Frame<'_> {
             let text_x = brand_x + 38.0 + 11.0;
             painter.text(
                 R::new(text_x, 21.0, width - text_x - 4.0, 22.0),
-                "QuickAccess",
+                "DockFind",
                 TextStyle::new(15.0, true, palette.text),
             );
-            painter.text(
-                R::new(text_x, 42.0, width - text_x - 4.0, 16.0),
-                "Launcher",
-                TextStyle::new(10.0, false, palette.muted),
-            );
+            crate::ui::kit::daksle_badge(painter, R::new(text_x, 43.0, crate::ui::kit::DAKSLE_BADGE_WIDTH, 17.0));
             painter.text(
                 R::new(24.0, 86.0, width - 30.0, 16.0),
                 "관리",
@@ -1146,7 +1172,7 @@ impl Frame<'_> {
                 painter,
                 card,
                 "Windows 시작 시 실행",
-                "로그인하면 QuickAccess를 트레이에서 자동으로 시작합니다.",
+                "로그인하면 DockFind를 트레이에서 자동으로 시작합니다.",
             );
         });
         let (status_text, tone) = registration_text(self.startup);
@@ -1222,6 +1248,53 @@ impl Frame<'_> {
             }
             y += card_height + 12.0;
         }
+
+        // PC file search.
+        let card_height = if self.compact { 98.0 } else { 72.0 };
+        let card = R::new(viewport.x, y, viewport.w, card_height);
+        painter.clip(viewport, |painter| {
+            self.card_frame(
+                painter,
+                card,
+                "PC 파일 검색",
+                "검색창에 입력하면 PC의 모든 파일·폴더 이름도 바로 찾습니다. 관리자 권한이 필요합니다.",
+            );
+        });
+        let control_y = if self.compact { card.y + 50.0 } else { card.y + 22.0 };
+        let toggle = R::new(card.right() - 18.0 - 46.0, control_y, 46.0, 28.0);
+        let (text, tone) = file_status_text(self.config.file_search, self.file_status);
+        if self.config.file_search && *self.file_status == FileStatus::NeedsAdmin {
+            let label = "관리자 권한으로 다시 시작";
+            let button_width = painter.graphics.measure(label, 9.0, true, 400.0, false).0 + 24.0;
+            let target = if self.compact {
+                R::new(card.x + 12.0, control_y, button_width.min(card.w - 80.0), 28.0)
+            } else {
+                R::new(toggle.x - 12.0 - button_width, control_y, button_width, 28.0)
+            };
+            if viewport.encloses(target) {
+                button(painter, kit, palette, W_ELEVATE, target, label, ButtonStyle::outline(palette).sized(9.0).radius(8.0), true);
+            } else {
+                kit.focusables.push(W_ELEVATE);
+            }
+        } else {
+            let pill_width = painter.graphics.measure(&text, 9.0, true, 400.0, false).0 + 16.0;
+            let pill = if self.compact {
+                R::new(card.x + 12.0, control_y, pill_width.min(card.w - 80.0), 28.0)
+            } else {
+                R::new(toggle.x - 12.0 - pill_width, control_y, pill_width, 28.0)
+            };
+            painter.clip(viewport, |painter| {
+                painter.fill(pill, 8.0, palette.surface_alt);
+                painter.text(pill, &text, TextStyle::new(9.0, true, tone_color(tone, palette)).centered());
+            });
+        }
+        if viewport.encloses(toggle) {
+            switch(painter, kit, palette, W_FILE_SEARCH, toggle, self.config.file_search);
+        } else {
+            kit.focusables.push(W_FILE_SEARCH);
+        }
+        y += card_height + 12.0;
+
         let content = y - 12.0 + self.scroll - viewport.y;
         self.finish_scroll(painter, kit, viewport, content);
     }
@@ -1242,13 +1315,28 @@ impl Frame<'_> {
         let card_height = if self.compact { 84.0 } else { 72.0 };
         let card = R::new(viewport.x, y, viewport.w, card_height);
         painter.clip(viewport, |painter| {
-            self.card_frame(painter, card, "업데이트 확인", "켜면 시작할 때 GitHub에서 새 버전을 확인합니다.");
+            self.card_frame(
+                painter,
+                card,
+                "업데이트",
+                "켜면 시작할 때 새 버전을 확인합니다. 새 버전은 버튼 한 번으로 설치됩니다.",
+            );
         });
         let toggle = if self.compact {
             R::new(card.x + 18.0, card.y + 46.0, 46.0, 28.0)
         } else {
             R::new(card.right() - 22.0 - 46.0, card.y + 22.0, 46.0, 28.0)
         };
+        let check = if self.compact {
+            R::new(toggle.right() + 12.0, toggle.y, 76.0, 28.0)
+        } else {
+            R::new(toggle.x - 12.0 - 76.0, toggle.y, 76.0, 28.0)
+        };
+        if viewport.encloses(check) {
+            button(painter, kit, palette, W_CHECK_NOW, check, "지금 확인", ButtonStyle::outline(palette).sized(9.0).radius(8.0), true);
+        } else {
+            kit.focusables.push(W_CHECK_NOW);
+        }
         if viewport.encloses(toggle) {
             switch(painter, kit, palette, W_UPDATES, toggle, self.config.check_updates);
         } else {
@@ -1301,7 +1389,7 @@ impl Frame<'_> {
         };
         let card = R::new(viewport.x, y, viewport.w, card_height);
         painter.clip(viewport, |painter| {
-            self.card_frame(painter, card, "앱 정보", "현재 설치된 QuickAccess의 버전과 제작 정보를 확인합니다.");
+            self.card_frame(painter, card, "앱 정보", "현재 설치된 DAKSLE DockFind의 버전과 제작 정보를 확인합니다.");
         });
         let info = if self.ultra {
             format!("Version {APP_VERSION}\n만든 사람 {APP_AUTHOR}")
@@ -1354,7 +1442,7 @@ impl Frame<'_> {
             self.card_frame(
                 painter,
                 card,
-                "QuickAccess 종료",
+                "DockFind 종료",
                 "트레이와 전역 단축키를 해제하고 프로그램을 완전히 종료합니다.",
             );
         });

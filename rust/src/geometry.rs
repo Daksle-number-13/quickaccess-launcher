@@ -126,6 +126,28 @@ pub fn popup_dimensions(
     }
 }
 
+/// Logical width and viewport height the popup grows to while a query also
+/// lists PC files below the matching shortcuts.
+pub const SEARCH_MIN_WIDTH: i32 = 560;
+pub const SEARCH_MIN_VIEWPORT: i32 = 420;
+
+/// Grow `layout` for the file-search results, within the work area.
+pub fn search_dimensions(layout: PopupLayout, work_area: Rect, scaling: f64) -> PopupLayout {
+    let scale = scaling.max(0.1);
+    let available_width = (f64::from(work_area.width() - 16) / scale).trunc().max(1.0) as i32;
+    let max_height = (f64::from(work_area.height() - 16) / scale).trunc().max(100.0) as i32;
+    let chrome = PADDING * 2 + HEADER_HEIGHT + HEADER_GAP;
+    let natural = PADDING * 2 + layout.columns * BUTTON_WIDTH + (layout.columns - 1) * GAP + SCROLLBAR_RESERVE;
+    let width = natural.max(layout.width).max(SEARCH_MIN_WIDTH).min(available_width);
+    let height = layout.height.max(chrome + SEARCH_MIN_VIEWPORT).min(max_height);
+    PopupLayout {
+        width,
+        height,
+        columns: layout.columns,
+        viewport_height: (height - chrome).max(BUTTON_HEIGHT),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Direction {
     Left,
@@ -268,5 +290,20 @@ mod tests {
         assert_eq!(settings_dimensions(1920, 1040, 1.0), (1000, 700));
         assert_eq!(settings_dimensions(1280, 720, 2.0), (580, 300));
         assert_eq!(settings_dimensions(100, 100, 1.0), (1, 1));
+    }
+
+    #[test]
+    fn search_mode_grows_but_stays_on_screen() {
+        let area = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
+        let small = popup_dimensions(2, 3, area, 1.0);
+        let grown = search_dimensions(small, area, 1.0);
+        assert_eq!(grown.width, SEARCH_MIN_WIDTH);
+        assert_eq!(grown.viewport_height, SEARCH_MIN_VIEWPORT);
+        assert_eq!(grown.columns, small.columns);
+        let tiny = Rect { left: 0, top: 0, right: 500, bottom: 400 };
+        let clamped = search_dimensions(popup_dimensions(2, 3, tiny, 1.0), tiny, 1.0);
+        assert!(clamped.width <= 484 && clamped.height <= 384);
+        let wide = search_dimensions(popup_dimensions(40, 5, area, 1.0), area, 1.0);
+        assert!(wide.width >= PADDING * 2 + 5 * BUTTON_WIDTH + 4 * GAP + SCROLLBAR_RESERVE);
     }
 }

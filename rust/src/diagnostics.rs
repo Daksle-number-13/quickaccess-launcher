@@ -4,6 +4,9 @@ use crate::model::{ItemType, LauncherConfig};
 
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const APP_AUTHOR: &str = "Daksle";
+/// Display name. The EXE, settings folder, Run value and mutex keep the
+/// QuickAccess names so existing installs, autostart and updates carry over.
+pub const APP_NAME: &str = "DAKSLE DockFind";
 
 /// A stable report without launcher target paths or usernames.
 pub fn render(config: &LauncherConfig, startup_state: Option<&str>, operating_system: &str) -> String {
@@ -11,7 +14,7 @@ pub fn render(config: &LauncherConfig, startup_state: Option<&str>, operating_sy
     let on_off = |flag: bool| if flag { "켬" } else { "끔" };
     let build = if cfg!(debug_assertions) { "개발 빌드" } else { "배포 EXE" };
     [
-        "QuickAccess 진단 정보".to_string(),
+        format!("{APP_NAME} 진단 정보"),
         format!("버전: {APP_VERSION}"),
         format!("만든 사람: {APP_AUTHOR}"),
         format!("운영체제: {operating_system} (x64 / 64-bit)"),
@@ -32,6 +35,7 @@ pub fn render(config: &LauncherConfig, startup_state: Option<&str>, operating_sy
             startup_state.unwrap_or("확인 안 됨"),
         ),
         format!("업데이트 확인: {}", on_off(config.check_updates)),
+        format!("PC 파일 검색: {}", on_off(config.file_search)),
         "개인 파일 경로와 등록된 URL은 포함하지 않았습니다.".to_string(),
     ]
     .join("\n")

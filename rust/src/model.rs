@@ -328,6 +328,8 @@ pub struct LauncherConfig {
     pub welcome_shown: bool,
     pub check_updates: bool,
     pub last_update_notice: String,
+    /// Instant search of every file name on the PC's NTFS drives.
+    pub file_search: bool,
     pub items: Vec<LauncherItem>,
 }
 
@@ -342,6 +344,7 @@ impl LauncherConfig {
             welcome_shown: false,
             check_updates: false,
             last_update_notice: String::new(),
+            file_search: true,
             items: Vec::new(),
         }
     }
@@ -385,6 +388,7 @@ impl LauncherConfig {
                 config.welcome_shown = coerce_bool(object.get("welcome_shown"), false);
                 config.check_updates = coerce_bool(object.get("check_updates"), false);
                 config.last_update_notice = optional_text(object.get("last_update_notice"));
+                config.file_search = coerce_bool(object.get("file_search"), true);
             }
             Value::Array(items) => raw_items = items.clone(),
             _ => return Err(invalid("Configuration root must be a JSON object or array")),
@@ -423,7 +427,7 @@ impl LauncherConfig {
     }
 
     pub fn to_value(&self) -> Value {
-        json!({
+        let mut value = json!({
             "schema_version": CURRENT_SCHEMA_VERSION,
             "hotkey": self.hotkey,
             "quick_add_hotkey": self.quick_add_hotkey,
@@ -434,7 +438,15 @@ impl LauncherConfig {
             "check_updates": self.check_updates,
             "last_update_notice": self.last_update_notice,
             "items": self.items.iter().map(LauncherItem::to_json).collect::<Vec<_>>(),
-        })
+        });
+        // Written only when switched off: a default config stays byte-identical
+        // to what the Python releases write, and they ignore unknown keys.
+        if !self.file_search {
+            if let Value::Object(object) = &mut value {
+                object.insert("file_search".to_string(), Value::Bool(false));
+            }
+        }
+        value
     }
 
     pub fn get_item(&self, item_id: &str) -> Option<&LauncherItem> {
@@ -760,5 +772,18 @@ mod tests {
         let item_keys: Vec<&String> = item.as_object().unwrap().keys().collect();
         assert_eq!(item_keys, ["id", "name", "path", "type", "order"]);
         assert_eq!(LauncherConfig::from_value(&value, &folders()).unwrap(), config);
+    }
+
+    #[test]
+    fn file_search_defaults_on_and_round_trips_off() {
+        let config = parse(r#"{"items":[]}"#).unwrap();
+        assert!(config.file_search);
+        assert!(config.to_value().get("file_search").is_none());
+        let mut off = config.clone();
+        off.file_search = false;
+        let value = off.to_value();
+        assert_eq!(value["file_search"], Value::Bool(false));
+        assert!(!LauncherConfig::from_value(&value, &folders()).unwrap().file_search);
+        assert!(!parse(r#"{"file_search":"off","items":[]}"#).unwrap().file_search);
     }
 }

@@ -162,10 +162,11 @@ dependencies = [
 
 [[package]]
 name = "quickaccess"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "caseless",
  "embed-resource",
+ "memchr",
  "serde_json",
  "unicode-normalization",
  "uuid",

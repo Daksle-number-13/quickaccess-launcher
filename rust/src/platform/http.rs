@@ -12,10 +12,11 @@ use windows::Win32::Networking::WinHttp::{
 };
 
 use crate::pyish::wide;
-use crate::update_rules::{FetchError, MAX_RESPONSE_BYTES};
+use crate::update_rules::{FetchError, MAX_DOWNLOAD_BYTES, MAX_RESPONSE_BYTES};
 use crate::url;
 
 const TIMEOUT_MS: i32 = 4000;
+const DOWNLOAD_TIMEOUT_MS: i32 = 30_000;
 
 struct Handle(*mut c_void);
 
@@ -32,6 +33,20 @@ impl Drop for Handle {
 
 /// Fetch an HTTPS URL with GitHub API headers, reading a bounded response.
 pub fn fetch(target: &str) -> Result<Vec<u8>, FetchError> {
+    get(
+        target,
+        "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
+        MAX_RESPONSE_BYTES,
+        TIMEOUT_MS,
+    )
+}
+
+/// Download a release asset (redirects to GitHub's file host are followed).
+pub fn download(target: &str) -> Result<Vec<u8>, FetchError> {
+    get(target, "Accept: application/octet-stream\r\n", MAX_DOWNLOAD_BYTES, DOWNLOAD_TIMEOUT_MS)
+}
+
+fn get(target: &str, header_text: &str, limit: usize, timeout_ms: i32) -> Result<Vec<u8>, FetchError> {
     let parts = url::split(target).map_err(|()| FetchError::Http)?;
     if parts.scheme != "https" {
         return Err(FetchError::Http);
@@ -40,9 +55,7 @@ pub fn fetch(target: &str) -> Result<Vec<u8>, FetchError> {
     let path = wide(&parts.path);
     let agent = wide("QuickAccessLauncher");
     let verb = wide("GET");
-    let headers = wide(
-        "Accept: application/vnd.github+json\r\nX-GitHub-Api-Version: 2022-11-28\r\n",
-    );
+    let headers = wide(header_text);
     // SAFETY: all strings are NUL-terminated and outlive the calls; handles are
     // wrapped for automatic release, children dropping before their parents.
     unsafe {
@@ -56,7 +69,7 @@ pub fn fetch(target: &str) -> Result<Vec<u8>, FetchError> {
         if session.0.is_null() {
             return Err(FetchError::Offline);
         }
-        let _ = WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS, TIMEOUT_MS);
+        let _ = WinHttpSetTimeouts(session.0, TIMEOUT_MS, TIMEOUT_MS, timeout_ms, timeout_ms);
         let connection = Handle(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), 443, 0));
         if connection.0.is_null() {
             return Err(FetchError::Offline);
@@ -110,7 +123,7 @@ pub fn fetch(target: &str) -> Result<Vec<u8>, FetchError> {
             body.extend_from_slice(&chunk[..read as usize]);
             // Bound untrusted input: one byte over the limit is enough for the
             // caller to reject the response.
-            if body.len() > MAX_RESPONSE_BYTES {
+            if body.len() > limit {
                 return Ok(body);
             }
         }

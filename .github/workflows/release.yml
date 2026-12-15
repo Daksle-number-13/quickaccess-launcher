@@ -1,7 +1,8 @@
 name: Release
 
 # Builds the release EXE on a clean Windows runner with build-rust.ps1
-# (exact tag, clean tree, tests, smoke test) and publishes the three files
+# (exact tag, clean tree, tests, smoke test) and publishes the four files
+# (EXE, latest.json for the in-app updater, manifest, licenses)
 # with docs/release-notes/vX.Y.Z.md as the notes. It runs when a vX.Y.Z tag
 # is pushed, or when main changes rust/Cargo.toml to a version that has no
 # release yet; then the workflow creates the tag itself.
@@ -84,7 +85,15 @@ jobs:
             "[전체 변경 기록]($env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/blob/$env:TAG/CHANGELOG.md)"
           ) -join "`n"
           Set-Content -LiteralPath release-notes.md -Value $notes -Encoding utf8NoBOM
-          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json") -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
-          if ($files.Count -ne 3) { throw "Expected 3 release files, found $($files.Count)" }
-          gh release create $env:TAG @files --title "QuickAccess $env:TAG" --notes-file release-notes.md --target $env:GITHUB_SHA
+          # latest.json drives the in-app one-click update (v3.2.0+).
+          $latest = [ordered]@{
+            version = $env:TAG.TrimStart("v")
+            url = "QuickAccess.exe"
+            sha256 = $hash.ToLowerInvariant()
+            notes = "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
+          } | ConvertTo-Json
+          Set-Content -LiteralPath dist\latest.json -Value $latest -Encoding utf8NoBOM
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json", "latest.json") -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
+          if ($files.Count -ne 4) { throw "Expected 4 release files, found $($files.Count)" }
+          gh release create $env:TAG @files --title "DAKSLE DockFind $env:TAG" --notes-file release-notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
