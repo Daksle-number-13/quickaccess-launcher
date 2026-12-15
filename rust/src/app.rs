@@ -801,6 +801,9 @@ impl App {
 
     fn on_hotkey(&mut self, id: i32) -> Vec<Action> {
         match self.hotkeys.binding_for(id) {
+            // Pressing the panel hotkey again while the panel is up opens
+            // (or closes) the PC file pane, like the magnifier button.
+            Some(Binding::Panel) if self.popup.visible && self.config.file_search => self.toggle_file_pane(),
             Some(Binding::Panel) => self.open_panel(),
             Some(Binding::QuickAdd) => self.begin_quick_add(platform::foreground_window()),
             None => {}
