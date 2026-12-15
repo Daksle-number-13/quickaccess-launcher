@@ -369,5 +369,5 @@ pub fn ask_yes_no_cancel(owner: Option<HWND>, title: &str, text: &str) -> Option
 }
 
 pub fn fatal_message(text: &str) {
-    show_message(None, "QuickAccess", text, MessageKind::Error);
+    show_message(None, "DAKSLE DockFind", text, MessageKind::Error);
 }

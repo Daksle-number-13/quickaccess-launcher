@@ -103,7 +103,7 @@ impl Toast {
             CreateWindowExW(
                 WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 w!("QuickAccessToast"),
-                w!("QuickAccess"),
+                w!("DAKSLE DockFind"),
                 WS_POPUP,
                 0,
                 0,

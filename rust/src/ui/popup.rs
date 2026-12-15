@@ -223,7 +223,7 @@ impl Popup {
             let hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
                 w!("QuickAccessPopup"),
-                w!("QuickAccess"),
+                w!("DAKSLE DockFind"),
                 WS_POPUP,
                 0,
                 0,
@@ -1224,7 +1224,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
     if !frame.compact {
         let brand = painter.graphics.brand();
         painter.image("\0brand", &brand, R::new(left, top + 6.0, 30.0, 30.0));
-        let name_width = painter.graphics.measure("QuickAccess", 14.0, true, 400.0, false).0.ceil();
+        let name_width = painter.graphics.measure("DockFind", 14.0, true, 400.0, false).0.ceil();
         let badge = R::new(settings.x - 7.0 - 42.0, top + 9.0, 42.0, 24.0);
         field_right = badge.x - 8.0;
         painter.fill(badge, 12.0, palette.accent_soft);
@@ -1243,7 +1243,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
             if field_right - (field_left + name_width + 10.0) >= 110.0 {
                 painter.text(
                     R::new(field_left, top, name_width + 2.0, header_height),
-                    "QuickAccess",
+                    "DockFind",
                     TextStyle::new(14.0, true, palette.text),
                 );
                 field_left += name_width + 10.0;

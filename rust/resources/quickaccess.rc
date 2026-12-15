@@ -18,12 +18,12 @@ BEGIN
         BLOCK "041204B0"
         BEGIN
             VALUE "CompanyName", "Daksle"
-            VALUE "FileDescription", "QuickAccess Launcher"
+            VALUE "FileDescription", "DAKSLE DockFind"
             VALUE "FileVersion", "3.2.0.0"
             VALUE "InternalName", "QuickAccess"
             VALUE "LegalCopyright", "Copyright 2026 Daksle"
             VALUE "OriginalFilename", "QuickAccess.exe"
-            VALUE "ProductName", "QuickAccess Launcher"
+            VALUE "ProductName", "DAKSLE DockFind"
             VALUE "ProductVersion", "3.2.0.0"
         END
     END

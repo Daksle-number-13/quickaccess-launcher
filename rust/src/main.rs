@@ -242,7 +242,7 @@ fn main() {
             log_error!("QuickAccess failed during startup: {error}");
             // A smoke test is an unattended gate; a modal box would hang it.
             if !arguments.smoke_test && arguments.capture.is_none() && arguments.benchmark.is_none() {
-                platform::fatal_message(&format!("QuickAccess를 시작하지 못했습니다.\n\n{error}"));
+                platform::fatal_message(&format!("DockFind를 시작하지 못했습니다.\n\n{error}"));
             }
             1
         }

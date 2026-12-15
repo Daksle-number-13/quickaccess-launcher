@@ -179,7 +179,7 @@ impl Settings {
             let hwnd = CreateWindowExW(
                 WS_EX_APPWINDOW,
                 w!("QuickAccessSettings"),
-                w!("QuickAccess"),
+                w!("DAKSLE DockFind"),
                 WS_OVERLAPPEDWINDOW,
                 100,
                 100,
@@ -758,7 +758,7 @@ impl Frame<'_> {
             let text_x = brand_x + 38.0 + 11.0;
             painter.text(
                 R::new(text_x, 21.0, width - text_x - 4.0, 22.0),
-                "QuickAccess",
+                "DockFind",
                 TextStyle::new(15.0, true, palette.text),
             );
             crate::ui::kit::daksle_badge(painter, R::new(text_x, 43.0, crate::ui::kit::DAKSLE_BADGE_WIDTH, 17.0));
@@ -1172,7 +1172,7 @@ impl Frame<'_> {
                 painter,
                 card,
                 "Windows 시작 시 실행",
-                "로그인하면 QuickAccess를 트레이에서 자동으로 시작합니다.",
+                "로그인하면 DockFind를 트레이에서 자동으로 시작합니다.",
             );
         });
         let (status_text, tone) = registration_text(self.startup);
@@ -1389,7 +1389,7 @@ impl Frame<'_> {
         };
         let card = R::new(viewport.x, y, viewport.w, card_height);
         painter.clip(viewport, |painter| {
-            self.card_frame(painter, card, "앱 정보", "현재 설치된 QuickAccess의 버전과 제작 정보를 확인합니다.");
+            self.card_frame(painter, card, "앱 정보", "현재 설치된 DAKSLE DockFind의 버전과 제작 정보를 확인합니다.");
         });
         let info = if self.ultra {
             format!("Version {APP_VERSION}\n만든 사람 {APP_AUTHOR}")
@@ -1442,7 +1442,7 @@ impl Frame<'_> {
             self.card_frame(
                 painter,
                 card,
-                "QuickAccess 종료",
+                "DockFind 종료",
                 "트레이와 전역 단축키를 해제하고 프로그램을 완전히 종료합니다.",
             );
         });

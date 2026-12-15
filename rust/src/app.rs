@@ -315,7 +315,7 @@ fn create_main_window() -> windows::core::Result<HWND> {
         CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("QuickAccessMain"),
-            w!("QuickAccess Launcher"),
+            w!("DAKSLE DockFind"),
             WS_POPUP,
             0,
             0,
@@ -421,7 +421,7 @@ impl App {
             self.exit_with(1);
             return;
         }
-        match tray::add(self.main_hwnd, WM_APP_TRAY, "QuickAccess Launcher") {
+        match tray::add(self.main_hwnd, WM_APP_TRAY, crate::diagnostics::APP_NAME) {
             Ok(()) => self.tray_ready = true,
             Err(error) => {
                 log_warn!("Unable to start system tray: {error}");
@@ -453,7 +453,7 @@ impl App {
             self.defer(
                 600,
                 Deferred::Toast {
-                    message: format!("QuickAccess v{APP_VERSION}(으)로 업데이트했습니다."),
+                    message: format!("DockFind v{APP_VERSION}(으)로 업데이트했습니다."),
                     kind: ToastKind::Success,
                     duration_ms: 5000,
                 },
@@ -492,7 +492,7 @@ impl App {
             self.defer(
                 650,
                 Deferred::Toast {
-                    message: "QuickAccess가 실행 중입니다.\nCtrl+Space로 런처를 열 수 있습니다.".to_string(),
+                    message: "DAKSLE DockFind가 실행 중입니다.\nCtrl+Space로 런처를 열 수 있습니다.".to_string(),
                     kind: ToastKind::Info,
                     duration_ms: 5000,
                 },
@@ -708,7 +708,7 @@ impl App {
 
     fn on_taskbar_created(&mut self) {
         // Explorer restarted, which removed every notification icon.
-        match tray::add(self.main_hwnd, WM_APP_TRAY, "QuickAccess Launcher") {
+        match tray::add(self.main_hwnd, WM_APP_TRAY, crate::diagnostics::APP_NAME) {
             Ok(()) => self.tray_ready = true,
             Err(error) => {
                 self.tray_ready = false;
@@ -728,7 +728,7 @@ impl App {
                 self.show_toast("전역 단축키를 자동으로 복구했습니다.", ToastKind::Success, 3200, None);
             }
         }
-        if !self.tray_ready && tray::add(self.main_hwnd, WM_APP_TRAY, "QuickAccess Launcher").is_ok() {
+        if !self.tray_ready && tray::add(self.main_hwnd, WM_APP_TRAY, crate::diagnostics::APP_NAME).is_ok() {
             self.tray_ready = true;
             self.show_toast("시스템 트레이를 자동으로 복구했습니다.", ToastKind::Success, 3200, None);
         }
@@ -1644,7 +1644,7 @@ fn import_config() -> bool {
     let toast_error = |message: String| {
         with_app(|app| app.toast_simple(&message, ToastKind::Error));
     };
-    let Some(path) = dialogs::pick_json_to_open(owner, "QuickAccess 설정 가져오기") else {
+    let Some(path) = dialogs::pick_json_to_open(owner, "DockFind 설정 가져오기") else {
         return false;
     };
     let source = match read_bounded(&path, MAX_IMPORT_BYTES) {
@@ -1707,7 +1707,7 @@ fn import_config() -> bool {
 
 fn export_config() -> bool {
     let (owner, _) = owner_and_palette();
-    let Some(path) = dialogs::pick_json_to_save(owner, "QuickAccess 설정 내보내기", "quickaccess-settings.json") else {
+    let Some(path) = dialogs::pick_json_to_save(owner, "DockFind 설정 내보내기", "quickaccess-settings.json") else {
         return false;
     };
     let Some(config) = with_app(|app| app.config.clone()) else {
@@ -1855,7 +1855,7 @@ fn run_action(action: Action) {
         Action::CopyDiagnostics => copy_diagnostics(),
         Action::RequestShutdown => {
             let (owner, _) = owner_and_palette();
-            if platform::ask_yes_no(owner, "QuickAccess 종료", "QuickAccess를 완전히 종료할까요?", false) {
+            if platform::ask_yes_no(owner, "DockFind 종료", "DockFind를 완전히 종료할까요?", false) {
                 with_app(|app| {
                     if let Some(settings) = app.settings_mut() {
                         settings.hide();
