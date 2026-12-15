@@ -126,26 +126,29 @@ pub fn popup_dimensions(
     }
 }
 
-/// Logical width and viewport height the popup grows to while a query also
-/// lists PC files below the matching shortcuts.
-pub const SEARCH_MIN_WIDTH: i32 = 560;
-pub const SEARCH_MIN_VIEWPORT: i32 = 420;
+/// Width of the PC file pane that opens to the right of the launcher grid,
+/// and the viewport height the popup grows to while it is open.
+pub const PANE_WIDTH: i32 = 440;
+pub const PANE_MIN_WIDTH: i32 = 280;
+pub const PANE_MIN_VIEWPORT: i32 = 420;
 
-/// Grow `layout` for the file-search results, within the work area.
-pub fn search_dimensions(layout: PopupLayout, work_area: Rect, scaling: f64) -> PopupLayout {
+/// The popup with the file pane open: the launcher part keeps `base.width`
+/// unchanged and the pane takes up to `PANE_WIDTH` to its right. Returns the
+/// grown layout and the pane width actually available.
+pub fn pane_dimensions(base: PopupLayout, work_area: Rect, scaling: f64) -> (PopupLayout, i32) {
     let scale = scaling.max(0.1);
     let available_width = (f64::from(work_area.width() - 16) / scale).trunc().max(1.0) as i32;
     let max_height = (f64::from(work_area.height() - 16) / scale).trunc().max(100.0) as i32;
     let chrome = PADDING * 2 + HEADER_HEIGHT + HEADER_GAP;
-    let natural = PADDING * 2 + layout.columns * BUTTON_WIDTH + (layout.columns - 1) * GAP + SCROLLBAR_RESERVE;
-    let width = natural.max(layout.width).max(SEARCH_MIN_WIDTH).min(available_width);
-    let height = layout.height.max(chrome + SEARCH_MIN_VIEWPORT).min(max_height);
-    PopupLayout {
-        width,
+    let pane = PANE_WIDTH.min(available_width - base.width).max(PANE_MIN_WIDTH);
+    let height = base.height.max(chrome + PANE_MIN_VIEWPORT).min(max_height);
+    let layout = PopupLayout {
+        width: base.width + pane,
         height,
-        columns: layout.columns,
+        columns: base.columns,
         viewport_height: (height - chrome).max(BUTTON_HEIGHT),
-    }
+    };
+    (layout, pane)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,17 +296,18 @@ mod tests {
     }
 
     #[test]
-    fn search_mode_grows_but_stays_on_screen() {
+    fn file_pane_extends_to_the_right() {
         let area = Rect { left: 0, top: 0, right: 1920, bottom: 1040 };
-        let small = popup_dimensions(2, 3, area, 1.0);
-        let grown = search_dimensions(small, area, 1.0);
-        assert_eq!(grown.width, SEARCH_MIN_WIDTH);
-        assert_eq!(grown.viewport_height, SEARCH_MIN_VIEWPORT);
-        assert_eq!(grown.columns, small.columns);
-        let tiny = Rect { left: 0, top: 0, right: 500, bottom: 400 };
-        let clamped = search_dimensions(popup_dimensions(2, 3, tiny, 1.0), tiny, 1.0);
-        assert!(clamped.width <= 484 && clamped.height <= 384);
-        let wide = search_dimensions(popup_dimensions(40, 5, area, 1.0), area, 1.0);
-        assert!(wide.width >= PADDING * 2 + 5 * BUTTON_WIDTH + 4 * GAP + SCROLLBAR_RESERVE);
+        let base = popup_dimensions(2, 3, area, 1.0);
+        let (open, pane) = pane_dimensions(base, area, 1.0);
+        assert_eq!(pane, PANE_WIDTH);
+        assert_eq!(open.width, base.width + PANE_WIDTH);
+        assert_eq!(open.viewport_height, PANE_MIN_VIEWPORT);
+        assert_eq!(open.columns, base.columns);
+        let narrow = Rect { left: 0, top: 0, right: 700, bottom: 400 };
+        let base = popup_dimensions(2, 3, narrow, 1.0);
+        let (open, pane) = pane_dimensions(base, narrow, 1.0);
+        assert_eq!(pane, 684 - base.width);
+        assert!(open.height <= 384);
     }
 }

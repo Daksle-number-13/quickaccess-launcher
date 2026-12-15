@@ -97,13 +97,15 @@ pub enum Action {
     RunToastAction(ToastAction),
     QuickAddOne(ExplorerTarget),
     TrayMenu,
-    /// The search text changed while the app was borrowed.
-    SearchChanged,
     OpenFile(String),
     RevealFile(String),
     RestartElevated,
     SetFileSearch(bool),
     CheckUpdateNow,
+    /// Open or close the PC file pane beside the launcher grid.
+    ToggleFilePane,
+    /// The pane's search text changed while the app was borrowed.
+    FileQueryChanged,
 }
 
 enum Deferred {
@@ -518,36 +520,46 @@ impl App {
         body(popup, &data, *generation);
     }
 
-    /// The search text changed: filter shortcuts, resize for file results and
-    /// ask the file index.
-    pub fn on_search_changed(&mut self) {
-        self.popup.on_search_changed();
-        let mode = self.popup.has_query() && self.config.file_search;
-        if mode != self.popup.search_mode {
-            self.popup.search_mode = mode;
-            self.with_popup_view(|popup, data, generation| popup.refresh_layout(data, generation));
-        }
+    /// The PC file pane's search text changed: ask the file index.
+    pub fn on_file_query_changed(&mut self) {
+        self.popup.on_file_query_changed();
         self.request_file_results();
     }
 
-    fn request_file_results(&mut self) {
-        if !self.popup.search_mode {
+    /// Open the PC file pane to the right of the grid, or close it again.
+    pub fn toggle_file_pane(&mut self) {
+        if !self.popup.visible {
             return;
         }
-        if !self.file_search.is_searchable() {
+        let open = !self.popup.pane_open && self.config.file_search;
+        self.popup.set_pane(open);
+        self.with_popup_view(|popup, data, generation| popup.refresh_layout(data, generation));
+        if open {
+            self.popup.focus_file_search();
+            self.on_file_query_changed();
+        } else {
+            self.popup.focus_search_box();
+        }
+    }
+
+    fn request_file_results(&mut self) {
+        if !self.popup.pane_open {
+            return;
+        }
+        if !self.popup.has_file_query() || !self.file_search.is_searchable() {
             self.popup.clear_files();
             return;
         }
         self.file_query_generation += 1;
         self.popup.file_generation = self.file_query_generation;
-        let query = self.popup.query_text();
+        let query = self.popup.file_query_text();
         self.file_search.query(self.file_query_generation, &query);
     }
 
     fn on_file_notice(&mut self, notice: Notice) {
         match notice {
             Notice::Results(results) => {
-                if results.generation == self.popup.file_generation && self.popup.search_mode {
+                if results.generation == self.popup.file_generation && self.popup.pane_open {
                     self.popup.set_files(results.hits, results.total);
                     self.with_popup_view(|popup, data, _| popup.paint(data));
                 }
@@ -556,7 +568,7 @@ impl App {
                 let was_searchable = matches!(self.file_view.status, FileStatus::Ready { .. });
                 let ready = matches!(status, FileStatus::Ready { .. });
                 self.file_view.status = status;
-                if self.popup.visible && self.popup.search_mode {
+                if self.popup.visible && self.popup.pane_open {
                     if ready && !was_searchable {
                         self.request_file_results();
                     }
@@ -776,6 +788,10 @@ impl App {
                 Event::UpdateInstalled { tag, result } => self.finish_update(&tag, result),
                 Event::Instance(InstanceRequest::ShowPanel) => self.open_panel(),
                 Event::Instance(InstanceRequest::OpenSettings) => actions.push(Action::OpenSettings),
+                Event::Instance(InstanceRequest::Quit) => {
+                    log_info!("Quit requested by another process (installer)");
+                    self.shutdown();
+                }
                 Event::RequestIcons => self.request_all_icons(),
                 Event::FileSearch(notice) => self.on_file_notice(notice),
             }
@@ -785,6 +801,9 @@ impl App {
 
     fn on_hotkey(&mut self, id: i32) -> Vec<Action> {
         match self.hotkeys.binding_for(id) {
+            // Pressing the panel hotkey again while the panel is up opens
+            // (or closes) the PC file pane, like the magnifier button.
+            Some(Binding::Panel) if self.popup.visible && self.config.file_search => self.toggle_file_pane(),
             Some(Binding::Panel) => self.open_panel(),
             Some(Binding::QuickAdd) => self.begin_quick_add(platform::foreground_window()),
             None => {}
@@ -1890,8 +1909,11 @@ fn run_action(action: Action) {
                 });
             }
         }
-        Action::SearchChanged => {
-            with_app(App::on_search_changed);
+        Action::ToggleFilePane => {
+            with_app(App::toggle_file_pane);
+        }
+        Action::FileQueryChanged => {
+            with_app(App::on_file_query_changed);
         }
         Action::OpenFile(path) => {
             with_app(|app| app.open_file(&path, false));
@@ -2023,8 +2045,9 @@ pub mod dev {
                 pump_for(250);
                 with_app(|app| {
                     app.file_view.status = status.clone();
-                    crate::ui::kit::set_edit_text(app.popup.edit, "보고서");
-                    app.on_search_changed();
+                    app.toggle_file_pane();
+                    crate::ui::kit::set_edit_text(app.popup.file_edit, "보고서");
+                    app.on_file_query_changed();
                     if matches!(status, FileStatus::Ready { .. }) {
                         app.popup.set_files(hits.clone(), 2_847);
                     }
