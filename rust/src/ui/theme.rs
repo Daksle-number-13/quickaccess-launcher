@@ -131,6 +131,7 @@ pub const GLYPH_FOLDER: &str = "\u{E8B7}";
 pub const GLYPH_FILE: &str = "\u{E8A5}";
 pub const GLYPH_LINK: &str = "\u{E71B}";
 pub const GLYPH_SETTINGS: &str = "\u{E713}";
+pub const GLYPH_SEARCH: &str = "\u{E721}";
 pub const GLYPH_DELETE: &str = "\u{E74D}";
 
 #[cfg(test)]

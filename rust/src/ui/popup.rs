@@ -22,7 +22,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, LoadCursorW, RegisterClassW,
-    SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL,
+    SetCursor, SetForegroundWindow, SetWindowPos, ShowWindow, SW_SHOW, CS_HREDRAW, CS_VREDRAW, ES_AUTOHSCROLL,
     HMENU, HTCLIENT, HWND_TOPMOST, IDC_ARROW, IDC_HAND, SWP_NOACTIVATE, SWP_NOZORDER, SW_HIDE,
     SW_SHOWNA, WINDOW_EX_STYLE, WINDOW_STYLE, WM_ACTIVATE, WM_CHAR, WM_COMMAND, WM_CTLCOLOREDIT,
     WM_DPICHANGED, WM_ERASEBKGND, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN,
@@ -34,7 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::app::{dispatch, with_app, Action, App};
 use crate::filesearch::{Hit, Status as FileStatus};
 use crate::geometry::{
-    clamp_to_work_area, grid_navigation_target, popup_dimensions, search_dimensions, Direction, Point,
+    clamp_to_work_area, grid_navigation_target, pane_dimensions, popup_dimensions, Direction, Point,
     PopupLayout, Rect, Size, BUTTON_HEIGHT, BUTTON_WIDTH, GAP, HEADER_GAP, HEADER_HEIGHT, PADDING,
 };
 use crate::icons::{icon_key, IconImage};
@@ -48,7 +48,7 @@ use crate::ui::kit::{
     pointer, run_paint, scroll_from_pointer, scrollbar, set_cue_banner, set_edit_text, wheel_delta,
     ButtonStyle, EditFont, Kit, Wid,
 };
-use crate::ui::theme::{Palette, GLYPH_FILE, GLYPH_FOLDER, GLYPH_LINK, GLYPH_SETTINGS};
+use crate::ui::theme::{Palette, GLYPH_FILE, GLYPH_FOLDER, GLYPH_LINK, GLYPH_SEARCH, GLYPH_SETTINGS};
 use crate::validation::PathStatus;
 
 const W_SEARCH: Wid = 1;
@@ -56,13 +56,18 @@ const W_SETTINGS: Wid = 2;
 const W_EMPTY_BUTTON: Wid = 3;
 const W_SCROLL: Wid = 4;
 const W_FILE_NOTICE: Wid = 5;
+const W_FILE_SEARCH: Wid = 6;
+const W_FILE_TOGGLE: Wid = 7;
+const W_FILE_SCROLL: Wid = 8;
+const W_PANE_CLOSE: Wid = 9;
 const W_CARD: Wid = 1000;
 const W_FILE: Wid = 3000;
 const FILE_ROW: f32 = 44.0;
 const FILE_ROW_GAP: f32 = 4.0;
-const SECTION_GAP: f32 = 14.0;
-const SECTION_HEADER: f32 = 26.0;
+const PANE_SUMMARY: f32 = 26.0;
+const GLYPH_CLOSE: &str = "\u{E711}";
 const EN_CHANGE: u32 = 0x0300;
+const EN_SETFOCUS: u32 = 0x0100;
 const WA_INACTIVE: u32 = 0;
 const WINDOW_RADIUS: i32 = 16;
 const CARD_RADIUS: f32 = 14.0;
@@ -87,25 +92,26 @@ pub struct FileView {
     pub status: FileStatus,
 }
 
-/// The row that explains why no PC files are listed.
+/// The row that stands in for results: a hint, progress or a problem.
 #[derive(Clone, PartialEq)]
 struct FileNotice {
     text: String,
     clickable: bool,
 }
 
-fn file_notice(view: &FileView, has_hits: bool) -> Option<FileNotice> {
+fn file_notice(view: &FileView, has_query: bool, has_hits: bool) -> Option<FileNotice> {
     let notice = |text: &str, clickable| Some(FileNotice { text: text.to_string(), clickable });
     match &view.status {
-        FileStatus::NeedsAdmin => {
-            notice("PC 파일 검색은 관리자 권한이 필요합니다 · 눌러서 관리자 권한으로 다시 시작", true)
+        FileStatus::NeedsAdmin => notice("PC 파일 검색은 관리자 권한이 필요합니다 · 눌러서 관리자 권한으로 다시 시작", true),
+        FileStatus::Failed(error) => {
+            Some(FileNotice { text: format!("PC 파일 검색을 사용할 수 없습니다: {error}"), clickable: false })
         }
-        FileStatus::Failed(error) => Some(FileNotice { text: format!("PC 파일 검색을 사용할 수 없습니다: {error}"), clickable: false }),
         _ if has_hits => None,
         FileStatus::Indexing { files } => Some(FileNotice {
             text: format!("PC 파일 목록을 만드는 중입니다… ({}개)", group_digits(*files)),
             clickable: false,
         }),
+        _ if !has_query => notice("찾을 파일이나 폴더 이름을 입력하세요", false),
         FileStatus::Ready { .. } => notice("일치하는 PC 파일이 없습니다", false),
         FileStatus::Off => notice("PC 파일 검색을 준비하는 중입니다", false),
     }
@@ -123,24 +129,33 @@ pub fn group_digits(value: usize) -> String {
     grouped
 }
 
-/// Vertical layout of the scrolling content, relative to its top.
-#[derive(Clone, Copy, Default)]
-struct Sections {
-    /// Top of the "PC 파일" header, when the file section is shown.
-    file_header: Option<f32>,
-    rows_top: f32,
-    content_height: f32,
-}
-
-fn sections(card_rows: i32, file_section: bool, rows: usize) -> Sections {
-    let cards_height = if card_rows > 0 { (card_rows * BUTTON_HEIGHT + (card_rows - 1) * GAP) as f32 } else { 0.0 };
-    if !file_section {
-        return Sections { content_height: cards_height, ..Default::default() };
+fn edit_query(edit: HWND) -> String {
+    let text = edit_text(edit);
+    // SAFETY: the IME context is released below; the buffer size is taken
+    // from the byte count the API reports.
+    let composing = unsafe {
+        let context = ImmGetContext(edit);
+        if context.is_invalid() {
+            String::new()
+        } else {
+            let bytes = ImmGetCompositionStringW(context, GCS_COMPSTR, None, 0);
+            let mut value = String::new();
+            if bytes > 0 {
+                let mut units = vec![0_u16; bytes as usize / 2];
+                ImmGetCompositionStringW(context, GCS_COMPSTR, Some(units.as_mut_ptr().cast()), bytes as u32);
+                value = String::from_utf16_lossy(&units);
+            }
+            let _ = ImmReleaseContext(edit, context);
+            value
+        }
+    };
+    // Some IMEs keep the composing syllable out of the control's text;
+    // searching it too keeps results live while a Korean syllable forms.
+    if composing.is_empty() || text.ends_with(&composing) {
+        text
+    } else {
+        text + &composing
     }
-    let header = if cards_height > 0.0 { cards_height + SECTION_GAP } else { 0.0 };
-    let rows_top = header + SECTION_HEADER;
-    let rows_height = rows as f32 * FILE_ROW + rows.saturating_sub(1) as f32 * FILE_ROW_GAP;
-    Sections { file_header: Some(header), rows_top, content_height: rows_top + rows_height }
 }
 
 fn status_text(item: &LauncherItem, status: Option<PathStatus>) -> &'static str {
@@ -167,6 +182,9 @@ pub fn set_cloak(hwnd: HWND, cloaked: bool) -> bool {
 pub struct Popup {
     pub hwnd: HWND,
     pub edit: HWND,
+    /// The PC file pane's own search box.
+    pub file_edit: HWND,
+    file_edit_rect: Option<R>,
     surface: Surface,
     kit: Kit,
     pub visible: bool,
@@ -181,12 +199,19 @@ pub struct Popup {
     /// Positions into `config.items`, in result order.
     results: Vec<usize>,
     has_query: bool,
-    /// The popup is enlarged and lists PC files under the shortcuts.
-    pub search_mode: bool,
+    /// The PC file pane is open to the right of the launcher grid.
+    pub pane_open: bool,
+    /// Width of the launcher part, which never changes with the pane.
+    base_width: i32,
+    pane_width: i32,
     files: Vec<Hit>,
     file_total: usize,
+    file_has_query: bool,
     file_notice: Option<FileNotice>,
     pub file_generation: u64,
+    file_scroll: f32,
+    dragging_file_scroll: bool,
+    pointer_x: f32,
     scroll: f32,
     dragging_scroll: bool,
     previous_foreground: isize,
@@ -250,10 +275,28 @@ impl Popup {
             )?;
             let _ = SetWindowSubclass(edit, Some(search_edit_proc), 1, 0);
             set_cue_banner(edit, "바로가기 검색");
+            let file_edit = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("EDIT"),
+                PCWSTR::null(),
+                WS_CHILD | WINDOW_STYLE(ES_AUTOHSCROLL as u32),
+                0,
+                0,
+                100,
+                20,
+                Some(hwnd),
+                Some(HMENU(2 as *mut _)),
+                Some(instance),
+                None,
+            )?;
+            let _ = SetWindowSubclass(file_edit, Some(file_edit_proc), 2, 0);
+            set_cue_banner(file_edit, "PC 파일 이름 검색");
             let dpi = GetDpiForWindow(hwnd).max(96);
             Ok(Self {
                 hwnd,
                 edit,
+                file_edit,
+                file_edit_rect: None,
                 surface: Surface::new(hwnd, dpi),
                 kit: Kit::default(),
                 visible: false,
@@ -267,11 +310,17 @@ impl Popup {
                 index_generation: u64::MAX,
                 results: Vec::new(),
                 has_query: false,
-                search_mode: false,
+                pane_open: false,
+                base_width: 400,
+                pane_width: 0,
                 files: Vec::new(),
                 file_total: 0,
+                file_has_query: false,
                 file_notice: None,
                 file_generation: 0,
+                file_scroll: 0.0,
+                dragging_file_scroll: false,
+                pointer_x: 0.0,
                 scroll: 0.0,
                 dragging_scroll: false,
                 previous_foreground: 0,
@@ -298,61 +347,25 @@ impl Popup {
     }
 
     pub fn query_text(&self) -> String {
-        let text = edit_text(self.edit);
-        // SAFETY: the IME context is released below; the buffer size is taken
-        // from the byte count the API reports.
-        let composing = unsafe {
-            let context = ImmGetContext(self.edit);
-            if context.is_invalid() {
-                String::new()
-            } else {
-                let bytes = ImmGetCompositionStringW(context, GCS_COMPSTR, None, 0);
-                let mut value = String::new();
-                if bytes > 0 {
-                    let mut units = vec![0_u16; bytes as usize / 2];
-                    ImmGetCompositionStringW(
-                        context,
-                        GCS_COMPSTR,
-                        Some(units.as_mut_ptr().cast()),
-                        bytes as u32,
-                    );
-                    value = String::from_utf16_lossy(&units);
-                }
-                let _ = ImmReleaseContext(self.edit, context);
-                value
-            }
-        };
-        // Some IMEs keep the composing syllable out of the control's text;
-        // searching it too keeps results live while a Korean syllable forms.
-        if composing.is_empty() || text.ends_with(&composing) {
-            text
-        } else {
-            text + &composing
-        }
+        edit_query(self.edit)
     }
 
-    fn apply_query(&mut self, query: &str) {
-        let Some(index) = &self.index else { return };
-        self.results = index.search(query);
-        self.has_query = query.split(crate::pyish::is_space).any(|part| !part.is_empty());
-        self.scroll = 0.0;
-        if !self.has_query {
-            self.files.clear();
-            self.file_total = 0;
-        }
+    pub fn file_query_text(&self) -> String {
+        edit_query(self.file_edit)
     }
 
-    pub fn has_query(&self) -> bool {
-        self.has_query
+    pub fn has_file_query(&self) -> bool {
+        self.file_has_query
     }
 
-    /// Adopt file results; keyboard focus on a file row returns to the search.
+    /// Adopt file results; keyboard focus on a file row returns to the box.
     pub fn set_files(&mut self, hits: Vec<Hit>, total: usize) {
-        if matches!(self.kit.focus, Some(id) if id >= W_FILE) {
-            self.kit.focus = Some(W_SEARCH);
+        if matches!(self.kit.focus, Some(id) if id == W_FILE_NOTICE || id >= W_FILE) {
+            self.kit.focus = Some(W_FILE_SEARCH);
         }
         self.files = hits;
         self.file_total = total;
+        self.file_scroll = 0.0;
         self.invalidate();
     }
 
@@ -360,22 +373,80 @@ impl Popup {
         self.set_files(Vec::new(), 0);
     }
 
-    fn card_rows(&self) -> i32 {
-        let columns = self.layout.columns.max(1);
-        (self.results.len() as i32 + columns - 1) / columns
-    }
-
-    fn file_targets(&self) -> usize {
-        if !self.search_mode {
-            return 0;
+    /// The file box changed; returns whether it holds a query.
+    pub fn on_file_query_changed(&mut self) -> bool {
+        let query = self.file_query_text();
+        self.file_has_query = query.split(crate::pyish::is_space).any(|part| !part.is_empty());
+        if !self.file_has_query {
+            self.files.clear();
+            self.file_total = 0;
         }
-        self.files.len() + usize::from(self.file_notice.is_some())
+        if self.kit.focus != Some(W_FILE_SEARCH) {
+            self.kit.focus = Some(W_FILE_SEARCH);
+        }
+        self.file_scroll = 0.0;
+        self.invalidate();
+        self.file_has_query
     }
 
-    fn sections(&self) -> Sections {
-        // Outside search mode an empty grid still shows one placeholder card.
-        let rows = if self.search_mode { self.card_rows() } else { self.card_rows().max(1) };
-        sections(rows, self.search_mode, self.file_targets())
+    /// Open or close the PC file pane. Opening starts from the shortcut
+    /// query when the file box is still empty.
+    pub fn set_pane(&mut self, open: bool) {
+        if self.pane_open == open {
+            return;
+        }
+        self.pane_open = open;
+        self.dragging_file_scroll = false;
+        self.file_scroll = 0.0;
+        if open {
+            if edit_text(self.file_edit).is_empty() {
+                let query = edit_text(self.edit);
+                if !query.trim().is_empty() {
+                    set_edit_text(self.file_edit, &query);
+                    // SAFETY: selecting text in a child edit of this thread.
+                    unsafe {
+                        windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                            self.file_edit,
+                            0x00B1, // EM_SETSEL
+                            Some(WPARAM(0)),
+                            Some(LPARAM(-1)),
+                        );
+                    }
+                }
+            }
+        } else {
+            set_edit_text(self.file_edit, "");
+            self.files.clear();
+            self.file_total = 0;
+            self.file_has_query = false;
+            if matches!(self.kit.focus, Some(id) if is_pane_widget(id)) {
+                self.kit.focus = Some(W_SEARCH);
+            }
+        }
+        self.file_edit_rect = None;
+        self.edit_rect = None;
+    }
+
+    /// Move keyboard focus into the pane's search box.
+    pub fn focus_file_search(&mut self) {
+        self.kit.focus = Some(W_FILE_SEARCH);
+        // SAFETY: focusing a child of this thread's own active window.
+        unsafe {
+            let _ = SetFocus(Some(self.file_edit));
+        }
+        self.invalidate();
+    }
+
+    /// Hand the shown notice to the frame and hit testing.
+    fn sync_notice(&mut self, view: &FileView) {
+        self.file_notice = if self.pane_open { file_notice(view, self.file_has_query, !self.files.is_empty()) } else { None };
+    }
+
+    fn apply_query(&mut self, query: &str) {
+        let Some(index) = &self.index else { return };
+        self.results = index.search(query);
+        self.has_query = query.split(crate::pyish::is_space).any(|part| !part.is_empty());
+        self.scroll = 0.0;
     }
 
     pub fn on_search_changed(&mut self) {
@@ -396,15 +467,17 @@ impl Popup {
     fn apply_placement(&mut self, config: &LauncherConfig, monitor_dpi: u32) {
         let scale = f64::from(monitor_dpi) / 96.0;
         self.dpi = monitor_dpi;
-        self.layout = popup_dimensions(
-            config.items.len() as i32,
-            config.columns as i32,
-            self.work_area,
-            scale,
-        );
-        if self.search_mode {
-            self.layout = search_dimensions(self.layout, self.work_area, scale);
-        }
+        let base = popup_dimensions(config.items.len() as i32, config.columns as i32, self.work_area, scale);
+        self.base_width = base.width;
+        self.layout = if self.pane_open && config.file_search {
+            let (layout, pane) = pane_dimensions(base, self.work_area, scale);
+            self.pane_width = pane;
+            layout
+        } else {
+            self.pane_open = false;
+            self.pane_width = 0;
+            base
+        };
         let width = (f64::from(self.layout.width) * scale).round() as i32;
         let height = (f64::from(self.layout.height) * scale).round() as i32;
         let position = clamp_to_work_area(self.anchor, Size { width, height }, self.work_area);
@@ -429,7 +502,6 @@ impl Popup {
     /// Stage geometry and the first frame while the window stays cloaked.
     fn layout_hidden(&mut self, data: &ViewData<'_>, generation: u64, monitor: &MonitorContext) {
         self.sync_index(data.config, generation);
-        self.file_notice = if self.search_mode { file_notice(data.files, !self.files.is_empty()) } else { None };
         self.work_area = monitor.work_area;
         self.apply_placement(data.config, monitor.dpi);
         // SAFETY: querying a window owned by this thread.
@@ -475,9 +547,8 @@ impl Popup {
         // Search state belongs to one invocation. Reset while still hidden so
         // a reopened popup never flashes stale results.
         set_edit_text(self.edit, "");
-        self.search_mode = false;
-        self.files.clear();
-        self.file_total = 0;
+        // Each invocation opens as the plain launcher; the pane is on demand.
+        self.set_pane(false);
         self.index_generation = u64::MAX;
         self.layout_hidden(data, generation, monitor);
         self.expose();
@@ -511,6 +582,7 @@ impl Popup {
         }
         self.visible = false;
         self.dragging_scroll = false;
+        self.dragging_file_scroll = false;
         if !(self.cloak_available && set_cloak(self.hwnd, true)) {
             // SAFETY: hiding a window owned by this thread.
             unsafe {
@@ -549,8 +621,52 @@ impl Popup {
         R::new(
             PADDING as f32,
             top,
-            self.layout.width as f32 - PADDING as f32 * 2.0,
+            self.base_width as f32 - PADDING as f32 * 2.0,
             self.layout.viewport_height as f32,
+        )
+    }
+
+    fn pane_left(&self) -> f32 {
+        (self.base_width + PADDING) as f32
+    }
+
+    fn pane_right(&self) -> f32 {
+        (self.base_width + self.pane_width - PADDING) as f32
+    }
+
+    fn pane_viewport(&self) -> R {
+        pane_viewport(self.pane_left(), self.pane_right(), self.layout.height as f32)
+    }
+
+    fn file_targets(&self) -> usize {
+        if !self.pane_open {
+            return 0;
+        }
+        self.files.len().max(usize::from(self.file_notice.is_some()))
+    }
+
+    fn file_content_height(&self) -> f32 {
+        let rows = self.file_targets() as f32;
+        (rows * (FILE_ROW + FILE_ROW_GAP) - FILE_ROW_GAP).max(0.0)
+    }
+
+    fn file_max_scroll(&self) -> f32 {
+        (self.file_content_height() - self.pane_viewport().h).max(0.0)
+    }
+
+    fn file_scroll_track(&self) -> R {
+        let viewport = self.pane_viewport();
+        R::new(viewport.right() - 12.0, viewport.y, 12.0, viewport.h)
+    }
+
+    fn file_row_rect(&self, row: usize) -> R {
+        let viewport = self.pane_viewport();
+        let scrolling = self.file_content_height() > viewport.h;
+        R::new(
+            viewport.x,
+            viewport.y + row as f32 * (FILE_ROW + FILE_ROW_GAP) - self.file_scroll,
+            viewport.w - if scrolling { 16.0 } else { 0.0 },
+            FILE_ROW,
         )
     }
 
@@ -559,18 +675,8 @@ impl Popup {
     }
 
     fn content_height(&self) -> f32 {
-        self.sections().content_height
-    }
-
-    fn file_row_rect(&self, row: usize) -> R {
-        let sections = self.sections();
-        let viewport = self.viewport();
-        R::new(
-            viewport.x,
-            viewport.y + sections.rows_top + row as f32 * (FILE_ROW + FILE_ROW_GAP) - self.scroll,
-            viewport.w - if self.max_scroll() > 0.0 { 16.0 } else { 0.0 },
-            FILE_ROW,
-        )
+        let rows = self.rows();
+        (rows * BUTTON_HEIGHT + (rows - 1).max(0) * GAP) as f32
     }
 
     fn max_scroll(&self) -> f32 {
@@ -591,64 +697,63 @@ impl Popup {
 
     fn scroll_track(&self) -> R {
         let viewport = self.viewport();
-        R::new(self.layout.width as f32 - 15.0, viewport.y, 12.0, viewport.h)
+        R::new(self.base_width as f32 - 15.0, viewport.y, 12.0, viewport.h)
     }
 
     pub fn paint(&mut self, data: &ViewData<'_>) {
-        self.file_notice = if self.search_mode { file_notice(data.files, !self.files.is_empty()) } else { None };
-        let sections = self.sections();
-        let frame = FrameState {
-            layout: self.layout,
-            compact: self.layout.columns == 1,
-            results: self.results.clone(),
-            search_mode: self.search_mode,
+        self.sync_notice(data.files);
+        let pane = self.pane_open.then(|| PaneFrame {
+            left: self.pane_left(),
+            right: self.pane_right(),
             files: self.files.clone(),
             file_total: self.file_total,
-            file_notice: self.file_notice.clone(),
-            sections,
+            notice: self.file_notice.clone(),
+            scroll: self.file_scroll,
+            viewport: self.pane_viewport(),
+            content_height: self.file_content_height(),
+        });
+        let frame = FrameState {
+            layout: self.layout,
+            base_width: self.base_width as f32,
+            compact: self.layout.columns == 1,
+            results: self.results.clone(),
             has_query: self.has_query,
             scroll: self.scroll,
             rounded: self.dwm_rounded,
-            viewport: {
-                let top = (PADDING + HEADER_HEIGHT + HEADER_GAP) as f32;
-                R::new(
-                    PADDING as f32,
-                    top,
-                    self.layout.width as f32 - PADDING as f32 * 2.0,
-                    self.layout.viewport_height as f32,
-                )
-            },
-            content_height: sections.content_height,
+            viewport: self.viewport(),
+            content_height: self.content_height(),
+            pane,
         };
         let Self { surface, kit, .. } = self;
-        let mut field = R::default();
+        let mut fields = (R::default(), None);
         surface.draw(|painter| {
-            field = paint_frame(painter, kit, data, &frame);
+            fields = paint_frame(painter, kit, data, &frame);
         });
-        self.place_edit(field);
+        self.place_edit(fields.0);
+        self.place_file_edit(fields.1);
     }
 
-    fn place_edit(&mut self, field: R) {
-        let scale = self.scale();
-        let pixels = (12.0 * scale).round() as i32;
+    fn ensure_font(&mut self) {
+        let pixels = (12.0 * self.scale()).round() as i32;
         if self.edit_font.is_none() || self.edit_font_pixels != pixels {
             let font = EditFont::create(pixels);
             font.apply(self.edit);
+            font.apply(self.file_edit);
             self.edit_font = Some(font);
             self.edit_font_pixels = pixels;
             self.edit_rect = None;
+            self.file_edit_rect = None;
         }
-        if self.edit_rect == Some(field) {
-            return;
-        }
-        self.edit_rect = Some(field);
+    }
+
+    fn move_edit(edit: HWND, field: R, scale: f32) {
         let line = 18.0;
         let inner = R::new(field.x + 10.0, field.y + (field.h - line) / 2.0, (field.w - 18.0).max(1.0), line);
         let rect = physical(inner, scale);
         // SAFETY: positioning a child window owned by this thread.
         unsafe {
             let _ = SetWindowPos(
-                self.edit,
+                edit,
                 None,
                 rect.left,
                 rect.top,
@@ -659,10 +764,52 @@ impl Popup {
         }
     }
 
+    fn place_edit(&mut self, field: R) {
+        self.ensure_font();
+        if self.edit_rect == Some(field) {
+            return;
+        }
+        self.edit_rect = Some(field);
+        Self::move_edit(self.edit, field, self.scale());
+    }
+
+    fn place_file_edit(&mut self, field: Option<R>) {
+        self.ensure_font();
+        if self.file_edit_rect == field {
+            return;
+        }
+        self.file_edit_rect = field;
+        match field {
+            Some(field) => {
+                Self::move_edit(self.file_edit, field, self.scale());
+                // SAFETY: showing a child window owned by this thread.
+                unsafe {
+                    let _ = ShowWindow(self.file_edit, SW_SHOW);
+                }
+            }
+            None => {
+                // SAFETY: hiding a child window owned by this thread; focus
+                // must not stay in a hidden box.
+                unsafe {
+                    if windows::Win32::UI::Input::KeyboardAndMouse::GetFocus() == self.file_edit {
+                        let _ = SetFocus(Some(self.edit));
+                    }
+                    let _ = ShowWindow(self.file_edit, SW_HIDE);
+                }
+            }
+        }
+    }
+
     pub fn mouse_move(&mut self, lparam: LPARAM) {
         let (x, y) = pointer(lparam, self.scale());
+        self.pointer_x = x;
         if self.dragging_scroll {
             self.scroll = scroll_from_pointer(y, self.scroll_track(), self.content_height());
+            self.invalidate();
+            return;
+        }
+        if self.dragging_file_scroll {
+            self.file_scroll = scroll_from_pointer(y, self.file_scroll_track(), self.file_content_height());
             self.invalidate();
             return;
         }
@@ -683,20 +830,28 @@ impl Popup {
 
     pub fn mouse_down(&mut self, lparam: LPARAM) {
         let (x, y) = pointer(lparam, self.scale());
-        if self.kit.mouse_down(x, y) == Some(W_SCROLL) {
-            self.dragging_scroll = true;
-            self.scroll = scroll_from_pointer(y, self.scroll_track(), self.content_height());
-            // SAFETY: capturing the mouse for a window owned by this thread.
-            unsafe {
-                SetCapture(self.hwnd);
+        match self.kit.mouse_down(x, y) {
+            Some(W_SCROLL) => {
+                self.dragging_scroll = true;
+                self.scroll = scroll_from_pointer(y, self.scroll_track(), self.content_height());
             }
-            self.invalidate();
+            Some(W_FILE_SCROLL) => {
+                self.dragging_file_scroll = true;
+                self.file_scroll = scroll_from_pointer(y, self.file_scroll_track(), self.file_content_height());
+            }
+            _ => return,
         }
+        // SAFETY: capturing the mouse for a window owned by this thread.
+        unsafe {
+            SetCapture(self.hwnd);
+        }
+        self.invalidate();
     }
 
     pub fn mouse_up(&mut self, lparam: LPARAM, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Vec<Action> {
-        if self.dragging_scroll {
+        if self.dragging_scroll || self.dragging_file_scroll {
             self.dragging_scroll = false;
+            self.dragging_file_scroll = false;
             self.kit.pressed = None;
             // SAFETY: releasing this thread's mouse capture.
             unsafe {
@@ -710,6 +865,7 @@ impl Popup {
                 self.hide(false);
                 vec![Action::OpenSettings]
             }
+            Some(W_FILE_TOGGLE | W_PANE_CLOSE) => vec![Action::ToggleFilePane],
             Some(W_FILE_NOTICE) => self.activate_notice(),
             Some(id) if id >= W_FILE => self.open_file((id - W_FILE) as usize),
             Some(id) if id >= W_CARD => self.activate((id - W_CARD) as usize, config, statuses),
@@ -739,18 +895,12 @@ impl Popup {
 
     pub fn wheel(&mut self, delta: i32) {
         let notches = delta as f32 / 120.0;
-        self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, self.max_scroll());
+        if self.pane_open && self.pointer_x >= self.base_width as f32 {
+            self.file_scroll = (self.file_scroll - notches * WHEEL_STEP).clamp(0.0, self.file_max_scroll());
+        } else {
+            self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, self.max_scroll());
+        }
         self.invalidate();
-    }
-
-    fn activate(&mut self, position: usize, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Vec<Action> {
-        let Some(item) = self.results.get(position).and_then(|index| config.items.get(*index)) else {
-            return Vec::new();
-        };
-        let id = item.id.clone();
-        let broken = statuses.get(&id).is_some_and(|status| status.is_broken());
-        self.hide(false);
-        vec![if broken { Action::RelocateItem(id) } else { Action::ActivateItem(id) }]
     }
 
     /// Open a PC file; with Ctrl held, show it in Explorer instead.
@@ -773,7 +923,7 @@ impl Popup {
         Vec::new()
     }
 
-    /// The widget id of file-section row `row` (the notice counts as a row).
+    /// The widget id of pane row `row` (a notice stands in for row 0).
     fn file_target(&self, row: usize) -> Option<Wid> {
         if row >= self.file_targets() {
             None
@@ -792,6 +942,80 @@ impl Popup {
         }
     }
 
+    fn file_scroll_into_view(&mut self, row: usize) {
+        let rect = self.file_row_rect(row);
+        let viewport = self.pane_viewport();
+        if rect.y < viewport.y {
+            self.file_scroll -= viewport.y - rect.y;
+        } else if rect.bottom() > viewport.bottom() {
+            self.file_scroll += rect.bottom() - viewport.bottom();
+        }
+        self.file_scroll = self.file_scroll.clamp(0.0, self.file_max_scroll());
+    }
+
+    fn navigate_files(&mut self, row: usize, vk: u16) {
+        let last = self.file_targets().saturating_sub(1);
+        let per_page = ((self.pane_viewport().h / (FILE_ROW + FILE_ROW_GAP)) as usize).max(1);
+        let target = if vk == VK_UP.0 {
+            if row == 0 {
+                self.focus_file_search();
+                return;
+            }
+            row - 1
+        } else if vk == VK_DOWN.0 {
+            (row + 1).min(last)
+        } else if vk == VK_HOME.0 {
+            0
+        } else if vk == VK_END.0 {
+            last
+        } else if vk == VK_PRIOR.0 {
+            row.saturating_sub(per_page)
+        } else if vk == VK_NEXT.0 {
+            (row + per_page).min(last)
+        } else if vk == VK_LEFT.0 && !self.results.is_empty() {
+            self.focus_widget(W_CARD);
+            return;
+        } else {
+            return;
+        };
+        if let Some(id) = self.file_target(target) {
+            self.focus_widget(id);
+        }
+    }
+
+    /// Escape inside the pane: clear its query, then close it.
+    fn pane_escape(&mut self) -> Vec<Action> {
+        if edit_text(self.file_edit).is_empty() {
+            vec![Action::ToggleFilePane]
+        } else {
+            set_edit_text(self.file_edit, "");
+            self.focus_file_search();
+            vec![Action::FileQueryChanged]
+        }
+    }
+
+    fn activate(&mut self, position: usize, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Vec<Action> {
+        let Some(item) = self.results.get(position).and_then(|index| config.items.get(*index)) else {
+            return Vec::new();
+        };
+        let id = item.id.clone();
+        let broken = statuses.get(&id).is_some_and(|status| status.is_broken());
+        self.hide(false);
+        vec![if broken { Action::RelocateItem(id) } else { Action::ActivateItem(id) }]
+    }
+
+    /// A native box took the focus (for example by a click): move the ring.
+    pub fn mark_focus(&mut self, id: Wid) {
+        if self.kit.focus != Some(id) {
+            self.kit.focus = Some(id);
+            self.invalidate();
+        }
+    }
+
+    pub fn focus_search_box(&mut self) {
+        self.focus_search();
+    }
+
     fn focus_search(&mut self) {
         self.kit.focus = Some(W_SEARCH);
         // SAFETY: focusing a child of this thread's own active window.
@@ -806,15 +1030,19 @@ impl Popup {
             self.focus_search();
             return;
         }
+        if id == W_FILE_SEARCH {
+            self.focus_file_search();
+            return;
+        }
         self.kit.focus = Some(id);
         // SAFETY: focusing this thread's own active window.
         unsafe {
             let _ = SetFocus(Some(self.hwnd));
         }
         if id >= W_FILE {
-            self.reveal(self.file_row_rect((id - W_FILE) as usize));
+            self.file_scroll_into_view((id - W_FILE) as usize);
         } else if id == W_FILE_NOTICE {
-            self.reveal(self.file_row_rect(0));
+            self.file_scroll_into_view(0);
         } else if id >= W_CARD {
             self.scroll_into_view((id - W_CARD) as usize);
         }
@@ -822,10 +1050,7 @@ impl Popup {
     }
 
     fn scroll_into_view(&mut self, position: usize) {
-        self.reveal(self.card_rect(position));
-    }
-
-    fn reveal(&mut self, card: R) {
+        let card = self.card_rect(position);
         let viewport = self.viewport();
         if card.y < viewport.y {
             self.scroll -= viewport.y - card.y;
@@ -855,11 +1080,10 @@ impl Popup {
         match target {
             Some(target) => self.focus_widget(W_CARD + target as Wid),
             None if direction == Direction::Up && index / columns == 0 => self.focus_search(),
-            None if direction == Direction::Down && index / columns == self.card_rows() - 1 => {
-                if let Some(first) = self.file_target(0) {
-                    self.focus_widget(first);
-                }
-            }
+            None if direction == Direction::Right && self.pane_open => match self.file_target(0) {
+                Some(id) => self.focus_widget(id),
+                None => self.focus_file_search(),
+            },
             None => {}
         }
     }
@@ -874,46 +1098,13 @@ impl Popup {
         self.focus_widget(W_CARD + target.max(0) as Wid);
     }
 
-    /// Escape clears the query first; the app then shrinks the popup back.
-    fn escape(&mut self) -> Vec<Action> {
+    fn escape(&mut self) {
         if edit_text(self.edit).is_empty() {
             self.hide(true);
-            Vec::new()
         } else {
             set_edit_text(self.edit, "");
             self.apply_query("");
             self.focus_search();
-            vec![Action::SearchChanged]
-        }
-    }
-
-    fn navigate_files(&mut self, row: usize, vk: u16) {
-        let last = self.file_targets().saturating_sub(1);
-        let target = if vk == VK_UP.0 {
-            if row == 0 {
-                if self.results.is_empty() {
-                    self.focus_search();
-                } else {
-                    self.focus_widget(W_CARD + self.results.len() as Wid - 1);
-                }
-                return;
-            }
-            row - 1
-        } else if vk == VK_DOWN.0 {
-            (row + 1).min(last)
-        } else if vk == VK_PRIOR.0 {
-            row.saturating_sub(8)
-        } else if vk == VK_NEXT.0 {
-            (row + 8).min(last)
-        } else if vk == VK_HOME.0 {
-            0
-        } else if vk == VK_END.0 {
-            last
-        } else {
-            return;
-        };
-        if let Some(id) = self.file_target(target) {
-            self.focus_widget(id);
         }
     }
 
@@ -923,8 +1114,12 @@ impl Popup {
         let (control, shift) = unsafe {
             (GetKeyState(VK_CONTROL.0.into()) < 0, GetKeyState(VK_SHIFT.0.into()) < 0)
         };
+        let in_pane = matches!(self.kit.focus, Some(id) if is_pane_widget(id));
         if vk == VK_ESCAPE.0 {
-            return self.escape();
+            if in_pane {
+                return self.pane_escape();
+            }
+            self.escape();
         } else if vk == VK_F.0 && control {
             self.focus_search();
         } else if vk == VK_TAB.0 {
@@ -936,14 +1131,17 @@ impl Popup {
                 self.hide(false);
                 return vec![Action::OpenSettings];
             }
-            if let Some(position) = self.focused_position() {
-                return self.activate(position, config, statuses);
+            if matches!(self.kit.focus, Some(W_FILE_TOGGLE | W_PANE_CLOSE)) {
+                return vec![Action::ToggleFilePane];
             }
             if self.kit.focus == Some(W_FILE_NOTICE) {
                 return self.activate_notice();
             }
             if let Some(row) = self.focused_file_row() {
                 return self.open_file(row);
+            }
+            if let Some(position) = self.focused_position() {
+                return self.activate(position, config, statuses);
             }
         } else if let Some(row) = self.focused_file_row() {
             self.navigate_files(row, vk);
@@ -974,34 +1172,42 @@ impl Popup {
         // SAFETY: GetKeyState only reads this thread's input state.
         let shift = unsafe { GetKeyState(VK_SHIFT.0.into()) < 0 };
         if vk == VK_UP.0 || vk == VK_DOWN.0 {
-            let files = self.file_targets();
-            if vk == VK_DOWN.0 && !self.results.is_empty() {
-                self.focus_widget(W_CARD);
-            } else if vk == VK_DOWN.0 && files > 0 {
-                if let Some(id) = self.file_target(0) {
-                    self.focus_widget(id);
-                }
-            } else if vk == VK_UP.0 && files > 0 {
-                if let Some(id) = self.file_target(files - 1) {
-                    self.focus_widget(id);
-                }
-            } else if vk == VK_UP.0 && !self.results.is_empty() {
-                self.focus_widget(W_CARD + self.results.len() as Wid - 1);
+            if !self.results.is_empty() {
+                let target = if vk == VK_DOWN.0 { 0 } else { self.results.len() - 1 };
+                self.focus_widget(W_CARD + target as Wid);
             }
             (true, Vec::new())
         } else if vk == VK_RETURN.0 {
-            let actions = if !self.results.is_empty() {
-                self.activate(0, config, statuses)
-            } else if !self.files.is_empty() {
-                self.open_file(0)
-            } else if self.search_mode {
-                self.activate_notice()
-            } else {
-                Vec::new()
-            };
+            (true, self.activate(0, config, statuses))
+        } else if vk == VK_ESCAPE.0 {
+            self.escape();
+            (true, Vec::new())
+        } else if vk == VK_TAB.0 {
+            if let Some(next) = self.kit.next_focus(shift) {
+                self.focus_widget(next);
+            }
+            (true, Vec::new())
+        } else {
+            (false, Vec::new())
+        }
+    }
+
+    /// Keys pressed in the pane's search box. `true` when consumed.
+    pub fn file_key(&mut self, vk: u16) -> (bool, Vec<Action>) {
+        // SAFETY: GetKeyState only reads this thread's input state.
+        let shift = unsafe { GetKeyState(VK_SHIFT.0.into()) < 0 };
+        let targets = self.file_targets();
+        if vk == VK_DOWN.0 || vk == VK_UP.0 {
+            let row = if vk == VK_DOWN.0 { 0 } else { targets.saturating_sub(1) };
+            if let Some(id) = self.file_target(row) {
+                self.focus_widget(id);
+            }
+            (true, Vec::new())
+        } else if vk == VK_RETURN.0 {
+            let actions = if !self.files.is_empty() { self.open_file(0) } else { self.activate_notice() };
             (true, actions)
         } else if vk == VK_ESCAPE.0 {
-            (true, self.escape())
+            (true, self.pane_escape())
         } else if vk == VK_TAB.0 {
             if let Some(next) = self.kit.next_focus(shift) {
                 self.focus_widget(next);
@@ -1013,24 +1219,43 @@ impl Popup {
     }
 }
 
-struct FrameState {
-    layout: PopupLayout,
-    compact: bool,
-    results: Vec<usize>,
-    search_mode: bool,
+fn is_pane_widget(id: Wid) -> bool {
+    matches!(id, W_FILE_SEARCH | W_PANE_CLOSE | W_FILE_NOTICE | W_FILE_SCROLL) || id >= W_FILE
+}
+
+/// The rows area of the pane, under its search box and summary line.
+fn pane_viewport(left: f32, right: f32, height: f32) -> R {
+    let top = (PADDING + HEADER_HEIGHT + HEADER_GAP) as f32 + PANE_SUMMARY;
+    R::new(left, top, right - left, (height - PADDING as f32 - top).max(FILE_ROW))
+}
+
+struct PaneFrame {
+    left: f32,
+    right: f32,
     files: Vec<Hit>,
     file_total: usize,
-    file_notice: Option<FileNotice>,
-    sections: Sections,
+    notice: Option<FileNotice>,
+    scroll: f32,
+    viewport: R,
+    content_height: f32,
+}
+
+struct FrameState {
+    layout: PopupLayout,
+    /// Width of the launcher part; the pane, when open, lies to its right.
+    base_width: f32,
+    compact: bool,
+    results: Vec<usize>,
     has_query: bool,
     scroll: f32,
     rounded: bool,
     viewport: R,
     content_height: f32,
+    pane: Option<PaneFrame>,
 }
 
-/// Draw one frame; returns the search field rectangle for the native edit.
-fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState) -> R {
+/// Draw one frame; returns the field rectangles for the native edits.
+fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState) -> (R, Option<R>) {
     let palette = data.palette;
     let width = frame.layout.width as f32;
     let height = frame.layout.height as f32;
@@ -1040,13 +1265,10 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
         painter.stroke(R::new(0.0, 0.0, width, height), WINDOW_RADIUS as f32, 1.0, palette.border);
     }
 
-    let field = paint_header(painter, kit, data, frame, width);
+    let field = paint_header(painter, kit, data, frame, frame.base_width);
 
     let viewport = frame.viewport;
-    if frame.search_mode {
-        paint_cards(painter, kit, data, frame, viewport);
-        paint_files(painter, kit, data, frame, viewport, width);
-    } else if data.config.items.is_empty() {
+    if data.config.items.is_empty() {
         let card = R::new(viewport.x, viewport.y, viewport.w, BUTTON_HEIGHT as f32);
         painter.fill(card, CARD_RADIUS, palette.surface_alt);
         painter.stroke(card, CARD_RADIUS, 1.0, palette.border);
@@ -1081,18 +1303,6 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
             true,
         );
     } else {
-        paint_cards(painter, kit, data, frame, viewport);
-    }
-
-    if frame.content_height > viewport.h && !(frame.results.is_empty() && frame.files.is_empty()) {
-        let track = R::new(width - 15.0, viewport.y, 12.0, viewport.h);
-        scrollbar(painter, kit, palette, W_SCROLL, track, frame.scroll, frame.content_height);
-    }
-    field
-}
-
-fn paint_cards(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState, viewport: R) {
-    {
         let columns = frame.layout.columns.max(1) as usize;
         for (position, item_index) in frame.results.iter().enumerate() {
             kit.focusables.push(W_CARD + position as Wid);
@@ -1114,45 +1324,68 @@ fn paint_cards(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
             paint_card(painter, kit, data, card, viewport, item, id);
         }
     }
+
+    if frame.content_height > viewport.h && !(frame.results.is_empty()) {
+        let track = R::new(frame.base_width - 15.0, viewport.y, 12.0, viewport.h);
+        scrollbar(painter, kit, palette, W_SCROLL, track, frame.scroll, frame.content_height);
+    }
+    let file_field = frame.pane.as_ref().map(|pane| paint_pane(painter, kit, data, frame, pane));
+    (field, file_field)
 }
 
-/// The "PC 파일" section: a header, then one row per hit or a notice row.
-fn paint_files(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState, viewport: R, width: f32) {
+/// The PC file pane: its own search box, a summary line and result rows.
+fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState, pane: &PaneFrame) -> R {
     let palette = data.palette;
-    let Some(header_top) = frame.sections.file_header else { return };
-    let scrolling = frame.content_height > viewport.h;
-    let row_width = viewport.w - if scrolling { 16.0 } else { 0.0 };
-    let header = R::new(viewport.x + 2.0, viewport.y + header_top - frame.scroll, row_width - 4.0, SECTION_HEADER - 6.0);
-    if header.overlaps(viewport) {
-        painter.clip(viewport, |painter| {
-            painter.text(header, "PC 파일", TextStyle::new(10.0, true, palette.muted));
-            let summary = match (&data.files.status, frame.file_total) {
-                (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
-                (_, 0) => String::new(),
-                (_, total) if total > frame.files.len() => {
-                    format!("{}개 중 {}개 표시 · Ctrl+Enter 폴더 열기", group_digits(total), frame.files.len())
-                }
-                (_, total) => format!("{}개 · Ctrl+Enter 폴더 열기", group_digits(total)),
-            };
-            let mut right = TextStyle::new(9.0, false, palette.muted);
-            right.align = Align::End;
-            painter.text(header, &summary, right);
-        });
-    }
-    let row_rect = |row: usize| {
-        R::new(
-            viewport.x,
-            viewport.y + frame.sections.rows_top + row as f32 * (FILE_ROW + FILE_ROW_GAP) - frame.scroll,
-            row_width,
-            FILE_ROW,
-        )
+    let top = PADDING as f32;
+    let header_height = HEADER_HEIGHT as f32;
+    let divider = frame.base_width;
+    painter.fill(R::new(divider, top, 1.0, frame.layout.height as f32 - top * 2.0), 0.0, palette.border);
+
+    let close = R::new(pane.right - 32.0, top + (header_height - 32.0) / 2.0, 32.0, 32.0);
+    kit.focusables.push(W_FILE_SEARCH);
+    let field = R::new(pane.left, top + 5.0, (close.x - 6.0 - pane.left).max(40.0), 32.0);
+    painter.fill(field, 10.0, palette.surface_alt);
+    let focused = kit.focus == Some(W_FILE_SEARCH);
+    painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
+    button(
+        painter,
+        kit,
+        palette,
+        W_PANE_CLOSE,
+        close,
+        GLYPH_CLOSE,
+        ButtonStyle::ghost(palette).sized(12.0).radius(10.0).icon(),
+        true,
+    );
+
+    let viewport = pane.viewport;
+    let summary_row = R::new(pane.left + 2.0, viewport.y - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
+    painter.text(summary_row, "PC 파일", TextStyle::new(10.0, true, palette.muted));
+    let summary = match (&data.files.status, pane.file_total) {
+        (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
+        (_, 0) => String::new(),
+        (_, total) if total > pane.files.len() => {
+            format!("{}개 중 {}개 표시 · Ctrl+Enter 폴더 열기", group_digits(total), pane.files.len())
+        }
+        (_, total) => format!("{}개 · Ctrl+Enter 폴더 열기", group_digits(total)),
     };
-    if let Some(notice) = &frame.file_notice {
+    let mut right = TextStyle::new(9.0, false, palette.muted);
+    right.align = Align::End;
+    painter.text(summary_row, &summary, right);
+
+    let scrolling = pane.content_height > viewport.h;
+    let row_width = viewport.w - if scrolling { 16.0 } else { 0.0 };
+    let row_rect =
+        |row: usize| R::new(viewport.x, viewport.y + row as f32 * (FILE_ROW + FILE_ROW_GAP) - pane.scroll, row_width, FILE_ROW);
+    let visible_part = |rect: R| {
+        let y = rect.y.max(viewport.y);
+        R::new(rect.x, y, rect.w, rect.bottom().min(viewport.bottom()) - y)
+    };
+    if let (Some(notice), true) = (&pane.notice, pane.files.is_empty()) {
         let rect = row_rect(0);
         kit.focusables.push(W_FILE_NOTICE);
         if rect.overlaps(viewport) {
-            let visible = R::new(rect.x, rect.y.max(viewport.y), rect.w, rect.bottom().min(viewport.bottom()) - rect.y.max(viewport.y));
-            kit.hit(visible, W_FILE_NOTICE);
+            kit.hit(visible_part(rect), W_FILE_NOTICE);
             let hovered = notice.clickable && kit.hover == Some(W_FILE_NOTICE);
             let focused = kit.focus == Some(W_FILE_NOTICE);
             painter.clip(viewport, |painter| {
@@ -1168,16 +1401,14 @@ fn paint_files(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
             });
         }
     }
-    let _ = width;
-    for (row, hit) in frame.files.iter().enumerate() {
+    for (row, hit) in pane.files.iter().enumerate() {
         let id = W_FILE + row as Wid;
         kit.focusables.push(id);
         let rect = row_rect(row);
         if !rect.overlaps(viewport) {
             continue;
         }
-        let visible = R::new(rect.x, rect.y.max(viewport.y), rect.w, rect.bottom().min(viewport.bottom()) - rect.y.max(viewport.y));
-        kit.hit(visible, id);
+        kit.hit(visible_part(rect), id);
         let hovered = kit.hover == Some(id);
         let focused = kit.focus == Some(id);
         let folder = hit
@@ -1207,6 +1438,11 @@ fn paint_files(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
             );
         });
     }
+    if scrolling {
+        let track = R::new(viewport.right() - 12.0, viewport.y, 12.0, viewport.h);
+        scrollbar(painter, kit, palette, W_FILE_SCROLL, track, pane.scroll, pane.content_height);
+    }
+    field
 }
 
 fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, frame: &FrameState, width: f32) -> R {
@@ -1221,16 +1457,22 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
     let mut field_left = left;
     let mut field_right = settings.x - 6.0;
     kit.focusables.push(W_SEARCH);
+    // The magnifier opens the PC file pane; it is absent when that is off.
+    let toggle = data.files.enabled.then(|| {
+        let toggle = R::new(settings.x - 4.0 - settings_size, settings.y, settings_size, settings_size);
+        field_right = toggle.x - 6.0;
+        toggle
+    });
     if !frame.compact {
         let brand = painter.graphics.brand();
         painter.image("\0brand", &brand, R::new(left, top + 6.0, 30.0, 30.0));
         let name_width = painter.graphics.measure("DockFind", 14.0, true, 400.0, false).0.ceil();
-        let badge = R::new(settings.x - 7.0 - 42.0, top + 9.0, 42.0, 24.0);
+        let badge = R::new(field_right - 1.0 - 42.0, top + 9.0, 42.0, 24.0);
         field_right = badge.x - 8.0;
         painter.fill(badge, 12.0, palette.accent_soft);
         painter.text(
             badge,
-            &format!("{}개", frame.results.len() + if frame.search_mode { frame.file_total } else { 0 }),
+            &format!("{}개", frame.results.len()),
             TextStyle::new(10.0, true, palette.accent_ink).centered(),
         );
         let after_mark = left + 30.0 + 9.0;
@@ -1258,6 +1500,14 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
     painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
 
     let icon_size = if frame.compact { 14.0 } else { 15.0 };
+    if let Some(toggle) = toggle {
+        let style = if frame.pane.is_some() {
+            ButtonStyle::soft(palette)
+        } else {
+            ButtonStyle::ghost(palette)
+        };
+        button(painter, kit, palette, W_FILE_TOGGLE, toggle, GLYPH_SEARCH, style.sized(icon_size).radius(10.0).icon(), true);
+    }
     button(
         painter,
         kit,
@@ -1373,8 +1623,15 @@ fn popup_message(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
             LRESULT(0)
         }
         WM_COMMAND => {
-            if (wparam.0 >> 16) as u32 & 0xFFFF == EN_CHANGE {
-                with_app(App::on_search_changed);
+            if (wparam.0 >> 16) as u32 & 0xFFFF == EN_SETFOCUS {
+                let id = if wparam.0 & 0xFFFF == 2 { W_FILE_SEARCH } else { W_SEARCH };
+                with_app(|app| app.popup.mark_focus(id));
+            } else if (wparam.0 >> 16) as u32 & 0xFFFF == EN_CHANGE {
+                if wparam.0 & 0xFFFF == 2 {
+                    with_app(App::on_file_query_changed);
+                } else {
+                    with_app(|app| app.popup.on_search_changed());
+                }
             }
             LRESULT(0)
         }
@@ -1446,7 +1703,48 @@ unsafe extern "system" fn search_edit_proc(
             }
             WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION => {
                 let result = forward();
-                with_app(App::on_search_changed);
+                with_app(|app| app.popup.on_search_changed());
+                result
+            }
+            _ => forward(),
+        }
+    })
+}
+
+unsafe extern "system" fn file_edit_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    guard_panic(LRESULT(0), || {
+        // SAFETY: forwarding unmodified parameters to the next subclass proc.
+        let forward = || unsafe { DefSubclassProc(hwnd, message, wparam, lparam) };
+        match message {
+            WM_KEYDOWN => {
+                let vk = wparam.0 as u16;
+                let consumed = std::cell::Cell::new(false);
+                dispatch(|app| {
+                    let (handled, actions) = app.popup.file_key(vk);
+                    consumed.set(handled);
+                    actions
+                });
+                if consumed.get() {
+                    LRESULT(0)
+                } else {
+                    forward()
+                }
+            }
+            WM_CHAR if matches!(wparam.0, 0x0D | 0x1B | 0x09) => LRESULT(0),
+            WM_MOUSEWHEEL => {
+                with_app(|app| app.popup.wheel(wheel_delta(wparam)));
+                LRESULT(0)
+            }
+            WM_IME_COMPOSITION | WM_IME_ENDCOMPOSITION => {
+                let result = forward();
+                with_app(App::on_file_query_changed);
                 result
             }
             _ => forward(),
