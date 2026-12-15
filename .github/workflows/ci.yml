@@ -81,11 +81,15 @@ jobs:
 
       - name: Build the installer and test install, quit and uninstall
         shell: pwsh
+        timeout-minutes: 6
         run: |
           .\installer\build-installer.ps1
           $setup = Get-ChildItem dist -Filter "DAKSLE-DockFind-Setup-*.exe" | Select-Object -First 1
           $target = Join-Path $env:RUNNER_TEMP "DockFindInstallTest"
-          $install = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$target" -PassThru -Wait
+          # -Wait would also wait for the app the silent install starts, so
+          # wait for the installer process alone.
+          $install = Start-Process -FilePath $setup.FullName -ArgumentList '/S', "/D=$target" -PassThru
+          if (-not $install.WaitForExit(120000)) { throw "installer did not finish in 2 minutes" }
           if ($install.ExitCode -ne 0) { throw "installer exited with $($install.ExitCode)" }
           $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DAKSLE DockFind"
           $entry = Get-ItemProperty -LiteralPath $key
@@ -95,11 +99,13 @@ jobs:
           Start-Sleep -Seconds 4
           $running = @(Get-Process QuickAccess -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$target\QuickAccess.exe" })
           Write-Output "Installed instances running: $($running.Count)"
-          $quit = Start-Process -FilePath "$target\QuickAccess.exe" -ArgumentList '--quit' -PassThru -Wait
+          $quit = Start-Process -FilePath "$target\QuickAccess.exe" -ArgumentList '--quit' -PassThru
+          if (-not $quit.WaitForExit(30000)) { throw "--quit did not finish in 30 seconds" }
           if ($quit.ExitCode -ne 0) { throw "--quit exited with $($quit.ExitCode)" }
           Start-Sleep -Seconds 1
           if (Get-Process QuickAccess -ErrorAction SilentlyContinue) { throw "DockFind is still running after --quit" }
-          $uninstall = Start-Process -FilePath "$target\uninstall.exe" -ArgumentList '/S' -PassThru -Wait
+          $uninstall = Start-Process -FilePath "$target\uninstall.exe" -ArgumentList '/S' -PassThru
+          if (-not $uninstall.WaitForExit(60000)) { throw "uninstaller did not finish in 1 minute" }
           if ($uninstall.ExitCode -ne 0) { throw "uninstaller exited with $($uninstall.ExitCode)" }
           # The NSIS uninstaller copies itself to TEMP and returns at once.
           $deadline = (Get-Date).AddSeconds(20)
