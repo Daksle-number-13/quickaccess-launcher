@@ -186,6 +186,7 @@ fn settings_equal(left: &LauncherConfig, right: &LauncherConfig) -> bool {
         && left.welcome_shown == right.welcome_shown
         && left.check_updates == right.check_updates
         && left.last_update_notice == right.last_update_notice
+        && left.file_search == right.file_search
 }
 
 fn renumbered(settings: &LauncherConfig, items: Vec<LauncherItem>) -> Result<LauncherConfig, TransferError> {

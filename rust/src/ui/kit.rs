@@ -563,3 +563,14 @@ mod tests {
         assert_eq!(scroll_from_pointer(150.0, track, 100.0), 0.0);
     }
 }
+
+pub const DAKSLE_BADGE_WIDTH: f32 = 54.0;
+
+/// The DAKSLE wordmark: yellow letters on the brand ink. The ink plate keeps
+/// the yellow readable on the light look too, where yellow text is not used
+/// on light surfaces.
+pub fn daksle_badge(painter: &Painter<'_>, rect: R) {
+    use crate::ui::theme::{rgb, BRAND, INK};
+    painter.fill(rect, 5.0, rgb(INK));
+    painter.text(rect, "DAKSLE", TextStyle::new(8.5, true, rgb(BRAND)).centered());
+}

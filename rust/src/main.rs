@@ -5,6 +5,7 @@
 mod app;
 mod config_transfer;
 mod diagnostics;
+mod filesearch;
 mod geometry;
 mod hotkey;
 mod icons;
@@ -19,6 +20,7 @@ mod startup_rules;
 mod storage;
 mod ui;
 mod update_rules;
+mod updater;
 mod url;
 mod validation;
 
@@ -41,6 +43,10 @@ struct Arguments {
     smoke_test: bool,
     capture: Option<PathBuf>,
     benchmark: Option<PathBuf>,
+    file_search_check: Option<PathBuf>,
+    /// Wait for a previous instance to exit (restart as admin, update).
+    replace: bool,
+    updated: bool,
     items: usize,
 }
 
@@ -54,6 +60,9 @@ fn parse_arguments() -> Arguments {
             "--smoke-test" => parsed.smoke_test = true,
             "--capture" => parsed.capture = arguments.next().map(PathBuf::from),
             "--benchmark" => parsed.benchmark = arguments.next().map(PathBuf::from),
+            "--file-search-check" => parsed.file_search_check = arguments.next().map(PathBuf::from),
+            "--replace" => parsed.replace = true,
+            "--updated" => parsed.updated = true,
             "--items" => {
                 parsed.items = arguments.next().and_then(|value| value.parse().ok()).unwrap_or(20);
             }
@@ -115,7 +124,16 @@ fn run(arguments: &Arguments, started: Instant) -> Result<i32, String> {
     } else {
         MUTEX_NAME.to_string()
     });
-    if !guard.acquire()? {
+    let mut acquired = guard.acquire()?;
+    if !acquired && arguments.replace && !isolated {
+        // The previous instance is shutting down to make room for this one.
+        let deadline = Instant::now() + std::time::Duration::from_secs(15);
+        while !acquired && Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            acquired = guard.acquire()?;
+        }
+    }
+    if !acquired {
         if isolated {
             // A release gate must exercise this exact executable.
             log_error!("Another QuickAccess smoke test is already running");
@@ -170,7 +188,7 @@ fn run(arguments: &Arguments, started: Instant) -> Result<i32, String> {
         store.save(&mut load.config).map_err(|error| error.to_string())?;
     }
 
-    let options = RunOptions { smoke_test: isolated, open_settings: arguments.settings };
+    let options = RunOptions { smoke_test: isolated, open_settings: arguments.settings, updated: arguments.updated };
     app::install(store, load, &options).map_err(|error| error.to_string())?;
     guard.listen(|request| app::post_event(Event::Instance(request)));
     let ready_ms = started.elapsed().as_secs_f64() * 1000.0;
@@ -210,6 +228,14 @@ fn main() {
     let arguments = parse_arguments();
     logging::configure();
     let _ = arguments.startup;
+    if let Some(report) = &arguments.file_search_check {
+        let code = filesearch::self_check(report);
+        // SAFETY: terminating this process with its own pseudo-handle.
+        unsafe {
+            let _ = TerminateProcess(GetCurrentProcess(), code as u32);
+        }
+        std::process::exit(code);
+    }
     let code = match run(&arguments, started) {
         Ok(code) => code,
         Err(error) => {

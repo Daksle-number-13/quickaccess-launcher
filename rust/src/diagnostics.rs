@@ -32,6 +32,7 @@ pub fn render(config: &LauncherConfig, startup_state: Option<&str>, operating_sy
             startup_state.unwrap_or("확인 안 됨"),
         ),
         format!("업데이트 확인: {}", on_off(config.check_updates)),
+        format!("PC 파일 검색: {}", on_off(config.file_search)),
         "개인 파일 경로와 등록된 URL은 포함하지 않았습니다.".to_string(),
     ]
     .join("\n")

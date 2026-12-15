@@ -53,6 +53,8 @@ pub enum ToastAction {
         order: i64,
     },
     OpenUrl(String),
+    /// Download and install the release with this tag.
+    InstallUpdate(String),
 }
 
 pub struct Toast {

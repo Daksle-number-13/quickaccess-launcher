@@ -27,6 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::config_transfer::{preview_config_import, write_portable_config, ImportMode, ImportPreview};
 use crate::diagnostics::{self, APP_VERSION};
+use crate::filesearch::{FileSearch, Notice, Status as FileStatus};
 use crate::geometry::Point;
 use crate::hotkey::{Binding, HotkeyApi, HotkeyManager, ParsedHotkey};
 use crate::icons::{icon_key, IconImage, IconService};
@@ -41,7 +42,7 @@ use crate::startup_rules::{RegistrationState, RegistrationStatus};
 use crate::storage::{ConfigStore, LoadResult};
 use crate::ui::dialog::{ask_display_name, ask_text};
 use crate::ui::kit::guard_panic;
-use crate::ui::popup::{run_copy_path_menu, Popup, ViewData};
+use crate::ui::popup::{run_copy_path_menu, FileView, Popup, ViewData};
 use crate::ui::settings::{Settings, Tone};
 use crate::ui::theme::{palette_for, Palette};
 use crate::ui::toast::{Toast, ToastAction, ToastKind};
@@ -65,8 +66,11 @@ pub enum Event {
     Launch { item_id: String, item_name: String, result: Result<(), String> },
     QuickAdd { generation: u64, result: Result<Vec<ExplorerTarget>, String> },
     Update { generation: u64, result: UpdateCheckResult },
+    ManualUpdate(UpdateCheckResult),
+    UpdateInstalled { tag: String, result: Result<std::path::PathBuf, String> },
     Instance(InstanceRequest),
     RequestIcons,
+    FileSearch(Notice),
 }
 
 /// Work that must run outside the application borrow.
@@ -93,6 +97,13 @@ pub enum Action {
     RunToastAction(ToastAction),
     QuickAddOne(ExplorerTarget),
     TrayMenu,
+    /// The search text changed while the app was borrowed.
+    SearchChanged,
+    OpenFile(String),
+    RevealFile(String),
+    RestartElevated,
+    SetFileSearch(bool),
+    CheckUpdateNow,
 }
 
 enum Deferred {
@@ -150,6 +161,8 @@ impl Slots {
 pub struct RunOptions {
     pub smoke_test: bool,
     pub open_settings: bool,
+    /// Started by a one-click update.
+    pub updated: bool,
 }
 
 pub struct App {
@@ -187,6 +200,10 @@ pub struct App {
     integration_attempts: usize,
     outage_notified: bool,
     events: Receiver<Event>,
+    file_search: FileSearch,
+    file_view: FileView,
+    file_query_generation: u64,
+    update_installing: bool,
 }
 
 thread_local! {
@@ -357,6 +374,10 @@ pub fn install(store: ConfigStore, load: LoadResult, options: &RunOptions) -> wi
         integration_attempts: 0,
         outage_notified: false,
         events,
+        file_search: FileSearch::new(|notice| post_event(Event::FileSearch(notice))),
+        file_view: FileView { enabled: load.config.file_search, status: FileStatus::Off },
+        file_query_generation: 0,
+        update_installing: false,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
     with_app(|app| app.start(&load, options));
@@ -418,6 +439,26 @@ impl App {
 
         self.validate_all_paths();
         self.request_all_icons();
+        if !self.smoke_test && self.config.file_search {
+            self.file_search.start();
+        }
+        if !self.smoke_test {
+            // The replaced EXE may still be exiting; delete it a bit later.
+            let _ = std::thread::Builder::new().name("QuickAccessUpdateCleanup".to_string()).spawn(|| {
+                std::thread::sleep(Duration::from_secs(5));
+                crate::updater::cleanup_previous();
+            });
+        }
+        if options.updated {
+            self.defer(
+                600,
+                Deferred::Toast {
+                    message: format!("QuickAccess v{APP_VERSION}(으)로 업데이트했습니다."),
+                    kind: ToastKind::Success,
+                    duration_ms: 5000,
+                },
+            );
+        }
         if !self.smoke_test && self.config.check_updates {
             // Delayed so a slow or firewalled network call never competes with
             // hotkey and tray registration.
@@ -472,9 +513,110 @@ impl App {
     }
 
     fn with_popup_view(&mut self, body: impl FnOnce(&mut Popup, &ViewData<'_>, u64)) {
-        let Self { popup, config, statuses, icons, palette, generation, .. } = self;
-        let data = ViewData { config, statuses, icons, palette };
+        let Self { popup, config, statuses, icons, palette, generation, file_view, .. } = self;
+        let data = ViewData { config, statuses, icons, palette, files: file_view };
         body(popup, &data, *generation);
+    }
+
+    /// The search text changed: filter shortcuts, resize for file results and
+    /// ask the file index.
+    pub fn on_search_changed(&mut self) {
+        self.popup.on_search_changed();
+        let mode = self.popup.has_query() && self.config.file_search;
+        if mode != self.popup.search_mode {
+            self.popup.search_mode = mode;
+            self.with_popup_view(|popup, data, generation| popup.refresh_layout(data, generation));
+        }
+        self.request_file_results();
+    }
+
+    fn request_file_results(&mut self) {
+        if !self.popup.search_mode {
+            return;
+        }
+        if !self.file_search.is_searchable() {
+            self.popup.clear_files();
+            return;
+        }
+        self.file_query_generation += 1;
+        self.popup.file_generation = self.file_query_generation;
+        let query = self.popup.query_text();
+        self.file_search.query(self.file_query_generation, &query);
+    }
+
+    fn on_file_notice(&mut self, notice: Notice) {
+        match notice {
+            Notice::Results(results) => {
+                if results.generation == self.popup.file_generation && self.popup.search_mode {
+                    self.popup.set_files(results.hits, results.total);
+                    self.with_popup_view(|popup, data, _| popup.paint(data));
+                }
+            }
+            Notice::Status(status) => {
+                let was_searchable = matches!(self.file_view.status, FileStatus::Ready { .. });
+                let ready = matches!(status, FileStatus::Ready { .. });
+                self.file_view.status = status;
+                if self.popup.visible && self.popup.search_mode {
+                    if ready && !was_searchable {
+                        self.request_file_results();
+                    }
+                    self.with_popup_view(|popup, data, _| popup.paint(data));
+                }
+                if let Some(settings) = &mut self.settings {
+                    settings.set_file_status(self.file_view.status.clone());
+                    if settings.is_visible() {
+                        settings.invalidate();
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn set_file_search(&mut self, enabled: bool) {
+        if !self.commit(|config| { config.file_search = enabled; Ok(()) }, "PC 파일 검색 설정을 저장하지 못했습니다") {
+            return;
+        }
+        self.sync_file_search();
+    }
+
+    /// Open a PC file found by search, off the UI thread.
+    pub fn open_file(&mut self, path: &str, reveal: bool) {
+        let key = format!("file:{path}");
+        if self.launch_inflight.contains(&key) || !self.launch_slots.try_acquire() {
+            return;
+        }
+        self.launch_inflight.insert(key.clone());
+        let slots = self.launch_slots.clone();
+        let target = path.to_string();
+        let name = path.rsplit('\\').next().unwrap_or(path).to_string();
+        // SAFETY: AllowSetForegroundWindow takes a plain process id.
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+        let worker_key = key.clone();
+        let spawned = std::thread::Builder::new()
+            .name("QuickAccessOpenFile".to_string())
+            .spawn(move || {
+                platform::com_init_thread();
+                let result = if reveal { platform::reveal_in_explorer(&target) } else { platform::shell_open(&target) };
+                slots.release();
+                post_event(Event::Launch { item_id: worker_key, item_name: name, result });
+            });
+        if spawned.is_err() {
+            self.launch_inflight.remove(&key);
+            self.launch_slots.release();
+        }
+    }
+
+    /// Restart as administrator so the file index can read the MFT.
+    pub fn restart_elevated(&mut self) {
+        match platform::relaunch_elevated(&["--replace"]) {
+            Ok(()) => {
+                log_info!("Restarting elevated for file search");
+                self.shutdown();
+            }
+            Err(error) => self.toast_simple(&format!("관리자 권한으로 다시 시작하지 못했습니다: {error}"), ToastKind::Warning),
+        }
     }
 
     pub fn paint_popup(&mut self) {
@@ -630,9 +772,12 @@ impl App {
                     }
                 }
                 Event::Update { generation, result } => self.apply_update_check(generation, result),
+                Event::ManualUpdate(result) => self.apply_manual_update_check(result),
+                Event::UpdateInstalled { tag, result } => self.finish_update(&tag, result),
                 Event::Instance(InstanceRequest::ShowPanel) => self.open_panel(),
                 Event::Instance(InstanceRequest::OpenSettings) => actions.push(Action::OpenSettings),
                 Event::RequestIcons => self.request_all_icons(),
+                Event::FileSearch(notice) => self.on_file_notice(notice),
             }
         }
         actions
@@ -987,18 +1132,82 @@ impl App {
         if latest == self.config.last_update_notice {
             return;
         }
-        let url = result
-            .release_url
-            .unwrap_or_else(|| format!("https://github.com/{DEFAULT_REPO}/releases/latest"));
         let notice = latest.clone();
         if !self.commit(|config| { config.last_update_notice = notice; Ok(()) }, "업데이트 확인 상태를 저장하지 못했습니다") {
             return;
         }
+        self.offer_update(&latest);
+    }
+
+    fn offer_update(&mut self, latest: &str) {
         self.show_toast(
-            &format!("새 버전 {latest}이(가) 있습니다."),
+            &format!("새 버전 {latest}이(가) 있습니다.\n버튼을 누르면 내려받아 바로 바꿉니다."),
             ToastKind::Info,
-            8000,
-            Some(("다운로드 페이지".to_string(), ToastAction::OpenUrl(url))),
+            12000,
+            Some(("지금 업데이트".to_string(), ToastAction::InstallUpdate(latest.to_string()))),
+        );
+    }
+
+    /// "지금 확인" in settings: check even when automatic checks are off.
+    pub fn check_update_now(&mut self) {
+        let spawned = std::thread::Builder::new()
+            .name("QuickAccessUpdateCheck".to_string())
+            .spawn(|| {
+                let result = check_for_update(APP_VERSION, DEFAULT_REPO, &platform::http::fetch);
+                post_event(Event::ManualUpdate(result));
+            });
+        if spawned.is_ok() {
+            self.toast_simple("새 버전을 확인하는 중입니다…", ToastKind::Info);
+        }
+    }
+
+    fn apply_manual_update_check(&mut self, result: UpdateCheckResult) {
+        match (result.available, result.latest_version) {
+            (true, Some(latest)) => self.offer_update(&latest),
+            (false, Some(_)) => self.toast_simple(&format!("최신 버전입니다 (v{APP_VERSION})."), ToastKind::Success),
+            _ => self.toast_simple("업데이트를 확인하지 못했습니다. 인터넷 연결을 확인해 주세요.", ToastKind::Warning),
+        }
+    }
+
+    /// Download, verify and swap in release `tag`, off the UI thread.
+    pub fn install_update(&mut self, tag: &str) {
+        if self.update_installing || self.stopping {
+            return;
+        }
+        self.update_installing = true;
+        self.show_toast("업데이트를 내려받는 중입니다…", ToastKind::Info, 30000, None);
+        let tag = tag.to_string();
+        let spawned = std::thread::Builder::new()
+            .name("QuickAccessUpdateInstall".to_string())
+            .spawn(move || {
+                let result = crate::updater::install(DEFAULT_REPO, &tag);
+                post_event(Event::UpdateInstalled { tag, result });
+            });
+        if spawned.is_err() {
+            self.update_installing = false;
+        }
+    }
+
+    fn finish_update(&mut self, tag: &str, result: Result<std::path::PathBuf, String>) {
+        self.update_installing = false;
+        let page = format!("https://github.com/{DEFAULT_REPO}/releases/tag/{tag}");
+        let error = match result {
+            Ok(executable) => match std::process::Command::new(&executable).args(["--replace", "--updated"]).spawn() {
+                Ok(_) => {
+                    log_info!("Updated to {tag}; restarting");
+                    self.shutdown();
+                    return;
+                }
+                Err(error) => format!("새 버전을 시작하지 못했습니다: {error}"),
+            },
+            Err(error) => error,
+        };
+        log_warn!("Update to {tag} failed: {error}");
+        self.show_toast(
+            &format!("업데이트하지 못했습니다.\n{error}"),
+            ToastKind::Warning,
+            10000,
+            Some(("다운로드 페이지".to_string(), ToastAction::OpenUrl(page))),
         );
     }
 
@@ -1224,8 +1433,19 @@ impl App {
         }
         self.validate_all_paths();
         self.request_all_icons();
+        self.sync_file_search();
         self.refresh_visible(true);
         true
+    }
+
+    /// Start or stop the file index to match the saved preference.
+    fn sync_file_search(&mut self) {
+        self.file_view.enabled = self.config.file_search;
+        if self.config.file_search {
+            self.file_search.start();
+        } else {
+            self.file_search.stop();
+        }
     }
 
     fn exit_with(&mut self, code: i32) {
@@ -1277,6 +1497,7 @@ impl App {
         let Self { settings, config, .. } = self;
         if let Some(settings) = settings {
             settings.set_startup_status(Some(status));
+            settings.set_file_status(self.file_view.status.clone());
             settings.show(config, palette, &monitor);
         }
     }
@@ -1646,6 +1867,12 @@ fn run_action(action: Action) {
         Action::RunToastAction(ToastAction::Restore { name, path, item_type, order }) => {
             with_app(|app| app.restore_deleted_item(&name, &path, item_type, order));
         }
+        Action::RunToastAction(ToastAction::InstallUpdate(tag)) => {
+            with_app(|app| app.install_update(&tag));
+        }
+        Action::CheckUpdateNow => {
+            with_app(App::check_update_now);
+        }
         Action::RunToastAction(ToastAction::OpenUrl(url)) => {
             if let Err(error) = platform::shell_open(&url) {
                 log_error!("Unable to open the release page: {error}");
@@ -1662,6 +1889,24 @@ fn run_action(action: Action) {
                     }
                 });
             }
+        }
+        Action::SearchChanged => {
+            with_app(App::on_search_changed);
+        }
+        Action::OpenFile(path) => {
+            with_app(|app| app.open_file(&path, false));
+        }
+        Action::RevealFile(path) => {
+            with_app(|app| app.open_file(&path, true));
+        }
+        Action::RestartElevated => {
+            with_app(App::restart_elevated);
+        }
+        Action::SetFileSearch(enabled) => {
+            with_app(|app| {
+                app.set_file_search(enabled);
+                app.refresh_settings();
+            });
         }
         Action::TrayMenu => {
             let Some(owner) = with_app(|app| app.main_hwnd) else { return };
@@ -1756,6 +2001,40 @@ pub mod dev {
             pump_for(150);
             capture::save_window(popup, &directory.join(format!("popup-empty-{suffix}.png")))?;
             with_app(|app| app.popup.hide(true));
+
+            // PC file search, with sample results instead of this machine's.
+            let windir = std::env::var("WINDIR").unwrap_or_else(|_| r"C:\Windows".to_string());
+            let samples = [
+                ("품질 보고서.xlsx", format!(r"{windir}\Temp\품질 보고서.xlsx"), false),
+                ("품질 보고서", r"D:\공유\품질팀\품질 보고서".to_string(), true),
+                ("2026 품질 보고서 최종.pptx", r"C:\Users\me\Documents\보고\2026 품질 보고서 최종.pptx".to_string(), false),
+                ("협력사 품질 보고서_12월.docx", r"D:\공유\협력사\12월\협력사 품질 보고서_12월.docx".to_string(), false),
+                ("보고서 양식.dotx", r"C:\Users\me\AppData\Roaming\Microsoft\Templates\보고서 양식.dotx".to_string(), false),
+            ];
+            let hits: Vec<crate::filesearch::Hit> = samples
+                .iter()
+                .map(|(name, path, is_dir)| crate::filesearch::Hit { name: name.to_string(), path: path.clone(), is_dir: *is_dir })
+                .collect();
+            for (status, name) in [
+                (FileStatus::Ready { files: 1_284_311 }, "files"),
+                (FileStatus::NeedsAdmin, "files-admin"),
+            ] {
+                with_app(App::open_panel);
+                pump_for(250);
+                with_app(|app| {
+                    app.file_view.status = status.clone();
+                    crate::ui::kit::set_edit_text(app.popup.edit, "보고서");
+                    app.on_search_changed();
+                    if matches!(status, FileStatus::Ready { .. }) {
+                        app.popup.set_files(hits.clone(), 2_847);
+                    }
+                    app.with_popup_view(|popup, data, _| popup.paint(data));
+                });
+                pump_for(200);
+                capture::save_window(popup, &directory.join(format!("popup-{name}-{suffix}.png")))?;
+                with_app(|app| app.popup.hide(true));
+            }
+            with_app(|app| app.file_view.status = FileStatus::Ready { files: 1_284_311 });
 
             for (page, name) in [
                 (Page::Items, "items"),

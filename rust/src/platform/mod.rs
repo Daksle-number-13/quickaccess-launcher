@@ -156,9 +156,16 @@ pub fn monitor_at_cursor() -> MonitorContext {
 }
 
 /// Open a path or URL with its registered handler.
+///
+/// When QuickAccess runs as administrator (for PC file search), the target is
+/// opened through Explorer instead, so documents and programs start with the
+/// user's normal rights rather than inheriting the elevation.
 pub fn shell_open(target: &str) -> Result<(), String> {
     if target.is_empty() || target.contains('\0') {
         return Err("path must be non-empty and must not contain NUL".to_string());
+    }
+    if crate::filesearch::is_elevated() && shell_execute_unelevated(target, "").is_ok() {
+        return Ok(());
     }
     let wide_target = wide(target);
     let verb = wide("open");
@@ -178,6 +185,98 @@ pub fn shell_open(target: &str) -> Result<(), String> {
         Ok(())
     } else {
         Err(shell_error_text(code))
+    }
+}
+
+/// Show `path` selected in an Explorer window.
+pub fn reveal_in_explorer(path: &str) -> Result<(), String> {
+    if path.is_empty() || path.contains('\0') || path.contains('"') {
+        return Err("잘못된 경로입니다".to_string());
+    }
+    let arguments = format!("/select,\"{path}\"");
+    if crate::filesearch::is_elevated() && shell_execute_unelevated("explorer.exe", &arguments).is_ok() {
+        return Ok(());
+    }
+    let file = wide("explorer.exe");
+    let parameters = wide(&arguments);
+    let verb = wide("open");
+    // SAFETY: all strings are NUL-terminated and outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(parameters.as_ptr()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result.0 as isize;
+    if code > 32 {
+        Ok(())
+    } else {
+        Err(shell_error_text(code))
+    }
+}
+
+/// Ask the desktop's Explorer to run `file`, so it starts unelevated.
+///
+/// Raymond Chen's documented technique: find the desktop shell view and call
+/// `IShellDispatch2::ShellExecute` on its automation object.
+fn shell_execute_unelevated(file: &str, arguments: &str) -> windows::core::Result<()> {
+    use windows::core::{Interface, BSTR};
+    use windows::Win32::System::Com::{CoCreateInstance, IDispatch, IServiceProvider, CLSCTX_LOCAL_SERVER};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Shell::{
+        IShellBrowser, IShellDispatch2, IShellFolderViewDual, IShellView, IShellWindows, ShellWindows,
+        SID_STopLevelBrowser, SVGIO_BACKGROUND, SWC_DESKTOP, SWFO_NEEDDISPATCH,
+    };
+    // SAFETY: plain COM calls on interfaces owned by this function; every
+    // pointer argument refers to a live local.
+    unsafe {
+        let windows: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
+        let location = VARIANT::from(0_i32);
+        let root = VARIANT::default();
+        let mut hwnd = 0_i32;
+        let desktop: IDispatch = windows.FindWindowSW(&location, &root, SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
+        let provider: IServiceProvider = desktop.cast()?;
+        let browser: IShellBrowser = provider.QueryService(&SID_STopLevelBrowser)?;
+        let view: IShellView = browser.QueryActiveShellView()?;
+        let background: IDispatch = view.GetItemObject(SVGIO_BACKGROUND)?;
+        let folder_view: IShellFolderViewDual = background.cast()?;
+        let shell: IShellDispatch2 = folder_view.Application()?.cast()?;
+        shell.ShellExecute(
+            &BSTR::from(file),
+            &VARIANT::from(arguments),
+            &VARIANT::from(""),
+            &VARIANT::from("open"),
+            &VARIANT::from(1_i32),
+        )
+    }
+}
+
+/// Start this executable again as administrator (UAC prompt).
+pub fn relaunch_elevated(arguments: &[&str]) -> Result<(), String> {
+    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let file = wide(&executable.to_string_lossy());
+    let parameters = wide(&arguments.join(" "));
+    let verb = wide("runas");
+    // SAFETY: all strings are NUL-terminated and outlive the call.
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb.as_ptr()),
+            PCWSTR(file.as_ptr()),
+            PCWSTR(parameters.as_ptr()),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    let code = result.0 as isize;
+    match code {
+        code if code > 32 => Ok(()),
+        5 => Err("관리자 권한 요청이 취소되었습니다".to_string()),
+        other => Err(shell_error_text(other)),
     }
 }
 
