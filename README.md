@@ -6,17 +6,17 @@
 ## 다운로드
 
 [GitHub Releases](https://github.com/Daksle-number-13/quickaccess-launcher/releases)에서
-`QuickAccess.exe`를 다운로드하면 설치 없이 바로 실행할 수 있습니다. Windows 10/11
-x64를 지원하며, Python이나 Visual C++ 재배포 패키지가 필요하지 않습니다.
+받습니다. Windows 10/11 x64를 지원하며, Python이나 Visual C++ 재배포 패키지가 필요하지 않습니다.
 
-현재 공개판은 **v3.1.0 (2026-12-01)**입니다. DAKSLE 아이콘과 노란색 브랜드 색으로
-화면을 새로 꾸몄습니다. v3.0.0부터 앱 전체가 Rust로 만들어져 기존 설정을 그대로 쓰며
-실행이 약 16배 빠르고 EXE는 약 1/10 크기입니다. 최신 버전
-페이지에서 `QuickAccess.exe`, 무결성 manifest와 제3자 라이선스 묶음을 함께 받을 수
-있습니다.
+- **설치 파일(권장)**: `DAKSLE-DockFind-Setup-x.y.z.exe`를 실행하면
+  `%LOCALAPPDATA%\Programs\DAKSLE DockFind`에 설치되고 시작 메뉴·바탕화면 바로가기와
+  `설치된 앱` 목록의 제거 항목이 생깁니다. 관리자 권한 없이 설치되며, 실행 중인
+  DockFind는 설치 프로그램이 닫고 바꿉니다. 기존 설정은 그대로 이어집니다.
+- **설치 없이 사용**: `QuickAccess.exe`만 받아 원하는 폴더에서 실행해도 됩니다.
 
-- [v3.1.0 QuickAccess.exe 바로 받기](https://github.com/Daksle-number-13/quickaccess-launcher/releases/download/v3.1.0/QuickAccess.exe)
-- [v3.1.0 Release 및 변경 내용](https://github.com/Daksle-number-13/quickaccess-launcher/releases/tag/v3.1.0)
+새 버전은 앱 안의 `지금 업데이트` 버튼으로 받을 수 있습니다(v3.2.0부터).
+
+- [최신 Release 및 변경 내용](https://github.com/Daksle-number-13/quickaccess-launcher/releases/latest)
 - 이전 Python 판: [v2.0.2](https://github.com/Daksle-number-13/quickaccess-launcher/releases/tag/v2.0.2)
 
 Rust 소스는 [`rust/`](rust/README.md)에 있고, 바뀐 점은 [변경 기록](CHANGELOG.md)에

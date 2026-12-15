@@ -1,8 +1,9 @@
 name: Release
 
 # Builds the release EXE on a clean Windows runner with build-rust.ps1
-# (exact tag, clean tree, tests, smoke test) and publishes the four files
-# (EXE, latest.json for the in-app updater, manifest, licenses)
+# (exact tag, clean tree, tests, smoke test), builds the NSIS installer and
+# publishes five files (installer, EXE, latest.json for the in-app updater,
+# manifest, licenses)
 # with docs/release-notes/vX.Y.Z.md as the notes. It runs when a vX.Y.Z tag
 # is pushed, or when main changes rust/Cargo.toml to a version that has no
 # release yet; then the workflow creates the tag itself.
@@ -46,6 +47,11 @@ jobs:
         if: steps.tag.outputs.skip != 'true'
         shell: pwsh
         run: .\build-rust.ps1 -Clean -SmokeTest
+
+      - name: Build the installer
+        if: steps.tag.outputs.skip != 'true'
+        shell: pwsh
+        run: .\installer\build-installer.ps1
 
       - name: Publish the GitHub Release
         if: steps.tag.outputs.skip != 'true'
@@ -93,7 +99,8 @@ jobs:
             notes = "https://github.com/$env:GITHUB_REPOSITORY/releases/tag/$env:TAG"
           } | ConvertTo-Json
           Set-Content -LiteralPath dist\latest.json -Value $latest -Encoding utf8NoBOM
-          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json", "latest.json") -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
-          if ($files.Count -ne 4) { throw "Expected 4 release files, found $($files.Count)" }
+          $setupName = "DAKSLE-DockFind-Setup-$($env:TAG.TrimStart('v')).exe"
+          $files = @(Get-ChildItem dist -File | Where-Object { $_.Name -in @("QuickAccess.exe", "QuickAccess.release.json", "latest.json", $setupName) -or $_.Name -like "QuickAccess_Third_Party_Licenses_*.zip" } | ForEach-Object FullName)
+          if ($files.Count -ne 5) { throw "Expected 5 release files, found $($files.Count)" }
           gh release create $env:TAG @files --title "DAKSLE DockFind $env:TAG" --notes-file release-notes.md --target $env:GITHUB_SHA
           if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }

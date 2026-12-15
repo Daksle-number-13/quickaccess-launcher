@@ -788,6 +788,10 @@ impl App {
                 Event::UpdateInstalled { tag, result } => self.finish_update(&tag, result),
                 Event::Instance(InstanceRequest::ShowPanel) => self.open_panel(),
                 Event::Instance(InstanceRequest::OpenSettings) => actions.push(Action::OpenSettings),
+                Event::Instance(InstanceRequest::Quit) => {
+                    log_info!("Quit requested by another process (installer)");
+                    self.shutdown();
+                }
                 Event::RequestIcons => self.request_all_icons(),
                 Event::FileSearch(notice) => self.on_file_notice(notice),
             }

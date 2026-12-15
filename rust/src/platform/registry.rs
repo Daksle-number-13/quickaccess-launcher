@@ -258,3 +258,58 @@ pub fn os_description() -> String {
         None => format!("Windows (build {build})"),
     }
 }
+
+/// The installer's "Programs and Features" entry (installer/setup.nsi).
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\DAKSLE DockFind";
+
+/// After an in-app update the installed EXE is newer than the version the
+/// installer recorded; keep "Programs and Features" in step. Only an EXE
+/// inside the recorded install folder touches the entry.
+pub fn sync_installed_version(version: &str) {
+    let Ok(executable) = std::env::current_exe() else { return };
+    let Some(folder) = executable.parent() else { return };
+    let key_name = wide(UNINSTALL_KEY);
+    let location_name = wide("InstallLocation");
+    let version_name = wide("DisplayVersion");
+    // SAFETY: strings are NUL-terminated, buffers are sized from the queried
+    // byte counts and the key is closed below.
+    unsafe {
+        let mut key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key_name.as_ptr()), None, KEY_QUERY_VALUE | KEY_SET_VALUE, &mut key)
+            != ERROR_SUCCESS
+        {
+            return;
+        }
+        let read = |name: &[u16]| -> Option<String> {
+            let mut size = 0_u32;
+            if RegGetValueW(key, None, PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, None, Some(&mut size)) != ERROR_SUCCESS {
+                return None;
+            }
+            let mut units = vec![0_u16; size as usize / 2 + 1];
+            let mut bytes = (units.len() * 2) as u32;
+            if RegGetValueW(
+                key,
+                None,
+                PCWSTR(name.as_ptr()),
+                RRF_RT_REG_SZ,
+                None,
+                Some(units.as_mut_ptr().cast()),
+                Some(&mut bytes),
+            ) != ERROR_SUCCESS
+            {
+                return None;
+            }
+            Some(String::from_utf16_lossy(&units).trim_end_matches('\0').to_string())
+        };
+        let same_folder = read(&location_name).is_some_and(|location| {
+            crate::pyish::normcase(location.trim_end_matches('\\'))
+                == crate::pyish::normcase(folder.to_string_lossy().trim_end_matches('\\'))
+        });
+        if same_folder && read(&version_name).as_deref() != Some(version) {
+            let value = wide(version);
+            let bytes = std::slice::from_raw_parts(value.as_ptr().cast::<u8>(), value.len() * 2);
+            let _ = RegSetValueExW(key, PCWSTR(version_name.as_ptr()), None, REG_SZ, Some(bytes));
+        }
+        let _ = RegCloseKey(key);
+    }
+}

@@ -47,6 +47,8 @@ struct Arguments {
     /// Wait for a previous instance to exit (restart as admin, update).
     replace: bool,
     updated: bool,
+    /// Ask a running instance to exit and wait for it (used by the installer).
+    quit: bool,
     items: usize,
 }
 
@@ -63,6 +65,7 @@ fn parse_arguments() -> Arguments {
             "--file-search-check" => parsed.file_search_check = arguments.next().map(PathBuf::from),
             "--replace" => parsed.replace = true,
             "--updated" => parsed.updated = true,
+            "--quit" => parsed.quit = true,
             "--items" => {
                 parsed.items = arguments.next().and_then(|value| value.parse().ok()).unwrap_or(20);
             }
@@ -152,6 +155,9 @@ fn run(arguments: &Arguments, started: Instant) -> Result<i32, String> {
         return Ok(0);
     }
 
+    if !isolated {
+        platform::registry::sync_installed_version(env!("CARGO_PKG_VERSION"));
+    }
     platform::enable_dpi_awareness();
     // SAFETY: first COM use on the UI thread, which stays in this apartment for
     // the process lifetime.
@@ -235,6 +241,10 @@ fn main() {
             let _ = TerminateProcess(GetCurrentProcess(), code as u32);
         }
         std::process::exit(code);
+    }
+    if arguments.quit {
+        let gone = platform::singleton::quit_existing(MUTEX_NAME, std::time::Duration::from_secs(10));
+        std::process::exit(if gone { 0 } else { 2 });
     }
     let code = match run(&arguments, started) {
         Ok(code) => code,
