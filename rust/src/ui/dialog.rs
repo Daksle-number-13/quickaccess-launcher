@@ -91,8 +91,7 @@ impl DialogState<'_> {
         self.surface.draw(|painter| {
             kit.begin_frame();
             painter.clear(palette.bg);
-            painter.fill(card, 14.0, palette.surface);
-            painter.stroke(card, 14.0, 1.0, palette.border);
+            crate::ui::kit::card(painter, palette, card, crate::ui::kit::SURFACE_RADIUS, palette.layer);
             painter.text(
                 R::new(34.0, 32.0, WIDTH - 68.0, 24.0),
                 &prompt,
@@ -103,16 +102,11 @@ impl DialogState<'_> {
                 "설정에서 언제든 다시 변경할 수 있습니다.",
                 TextStyle::new(10.0, false, palette.muted),
             );
-            painter.fill(field, 10.0, palette.surface_alt);
             let focused = kit.focus == Some(W_FIELD);
-            let border = if error.is_some() {
-                palette.danger
-            } else if focused {
-                palette.focus
-            } else {
-                palette.border
-            };
-            painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, border);
+            crate::ui::kit::text_field(painter, palette, field, focused);
+            if error.is_some() {
+                painter.stroke(field, crate::ui::kit::CONTROL_RADIUS, 1.0, palette.danger);
+            }
             kit.focusables.push(W_FIELD);
             kit.hit(field, W_FIELD);
             let mut y = field.bottom() + 18.0;

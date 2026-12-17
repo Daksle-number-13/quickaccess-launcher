@@ -37,7 +37,12 @@ use crate::ui::kit::{
     scroll_from_pointer, scrollbar, segmented, select_all, set_edit_palette, set_edit_text, switch,
     wheel_delta, ButtonStyle, EditFont, Kit, Wid,
 };
-use crate::ui::theme::{Color, Palette, GLYPH_DELETE, GLYPH_FILE, GLYPH_FOLDER, GLYPH_LINK};
+use crate::ui::theme::{
+    Color, Palette, GLYPH_DELETE, GLYPH_DOWN, GLYPH_EDIT, GLYPH_FILE, GLYPH_FOLDER, GLYPH_INFO, GLYPH_KEYBOARD,
+    GLYPH_LINK, GLYPH_PALETTE, GLYPH_STAR, GLYPH_UP,
+};
+use crate::icons::{icon_key, IconImage};
+use crate::ui::kit::{CONTROL_RADIUS, SURFACE_RADIUS};
 
 const SIDEBAR_WIDTH: f32 = 214.0;
 const EN_CHANGE: u32 = 0x0300;
@@ -392,7 +397,7 @@ impl Settings {
         )
     }
 
-    pub fn paint(&mut self, config: &LauncherConfig, palette: &Palette) {
+    pub fn paint(&mut self, config: &LauncherConfig, palette: &Palette, icons: &HashMap<String, std::sync::Arc<IconImage>>) {
         let mut client = RECT::default();
         // SAFETY: `client` is a valid out-param for a window on this thread.
         unsafe {
@@ -422,6 +427,7 @@ impl Settings {
         let mut frame = Frame {
             config,
             palette,
+            icons,
             width,
             height,
             compact: width < 800.0,
@@ -702,6 +708,7 @@ fn row_height(ultra: bool) -> f32 {
 struct Frame<'a> {
     config: &'a LauncherConfig,
     palette: &'a Palette,
+    icons: &'a HashMap<String, std::sync::Arc<IconImage>>,
     width: f32,
     height: f32,
     compact: bool,
@@ -757,7 +764,9 @@ impl Frame<'_> {
     fn paint_sidebar(&self, painter: &mut Painter<'_>, kit: &mut Kit) {
         let palette = self.palette;
         let width = self.sidebar_width();
-        painter.fill(R::new(0.0, 0.0, width, self.height), 0.0, palette.surface);
+        // Fluent navigation pane: same layer as the window, split by a hairline.
+        painter.fill(R::new(0.0, 0.0, width, self.height), 0.0, palette.bg);
+        painter.fill(R::new(width - 1.0, 0.0, 1.0, self.height), 0.0, palette.stroke);
         let brand_x = if self.ultra {
             8.0
         } else if self.compact {
@@ -766,73 +775,66 @@ impl Frame<'_> {
             20.0
         };
         let brand = painter.graphics.brand();
-        painter.image("\0brand", &brand, R::new(brand_x, 22.0, 38.0, 38.0));
+        painter.image("\0brand", &brand, R::new(brand_x, 22.0, 36.0, 36.0));
         if !self.ultra {
-            let text_x = brand_x + 38.0 + 11.0;
+            let text_x = brand_x + 36.0 + 11.0;
             painter.text(
-                R::new(text_x, 21.0, width - text_x - 4.0, 22.0),
+                R::new(text_x, 20.0, width - text_x - 4.0, 22.0),
                 "DockFind",
                 TextStyle::new(15.0, true, palette.text),
             );
-            crate::ui::kit::daksle_badge(painter, R::new(text_x, 43.0, crate::ui::kit::DAKSLE_BADGE_WIDTH, 17.0));
-            painter.text(
-                R::new(24.0, 86.0, width - 30.0, 16.0),
-                "관리",
-                TextStyle::new(10.0, true, palette.muted),
-            );
+            crate::ui::kit::daksle_badge(painter, R::new(text_x, 42.0, crate::ui::kit::DAKSLE_BADGE_WIDTH, 17.0));
         }
         let labels: [&str; 4] = if self.ultra {
             ["항목", "단축키", "화면", "정보"]
         } else if self.compact {
-            ["01  항목", "02  단축키", "03  화면", "04  정보"]
+            ["바로가기", "단축키", "화면", "앱 정보"]
         } else {
-            ["01   바로가기", "02   단축키·시작", "03   화면·패널", "04   앱 정보"]
+            ["바로가기", "단축키·시작", "화면·패널", "앱 정보"]
         };
-        let nav_padding = if self.ultra {
-            6.0
-        } else if self.compact {
-            8.0
-        } else {
-            14.0
-        };
-        let start = if self.ultra { 72.0 } else { 108.0 };
+        let glyphs = [GLYPH_STAR, GLYPH_KEYBOARD, GLYPH_PALETTE, GLYPH_INFO];
+        let nav_padding = if self.ultra { 6.0 } else { 10.0 };
+        let start = if self.ultra { 72.0 } else { 84.0 };
         for (index, label) in labels.iter().enumerate() {
             let id = W_NAV + index as Wid;
-            let rect = R::new(nav_padding, start + index as f32 * 48.0, width - nav_padding * 2.0, 42.0);
+            let rect = R::new(nav_padding, start + index as f32 * 40.0, width - nav_padding * 2.0, 36.0);
             let active = PAGES[index] == self.page;
             kit.hit(rect, id);
             kit.focusables.push(id);
             let hovered = kit.hover == Some(id);
             if active {
-                painter.fill(rect, 10.0, palette.accent_soft);
-                // Brand bar on the selected page, the way the icon underlines its D.
-                painter.fill(R::new(rect.x + 4.0, rect.y + 10.0, 4.0, rect.h - 20.0), 2.0, palette.accent);
+                painter.fill(rect, CONTROL_RADIUS, palette.surface_hover);
+                crate::ui::kit::select_bar(painter, palette, rect);
             } else if hovered {
-                painter.fill(rect, 10.0, palette.surface_hover);
+                painter.fill(rect, CONTROL_RADIUS, palette.surface_alt);
             }
             if kit.focus == Some(id) {
-                painter.stroke(rect, 10.0, 2.0, palette.focus);
+                painter.stroke(rect, CONTROL_RADIUS, 2.0, palette.focus);
+            }
+            let color = if active { palette.text } else { palette.muted };
+            let mut text_x = rect.x + 12.0;
+            if !self.ultra {
+                painter.text(R::new(text_x, rect.y, 18.0, rect.h), glyphs[index], TextStyle::new(12.0, false, color).icon());
+                text_x += 30.0;
             }
             painter.text(
-                rect.inset(14.0, 0.0),
+                R::new(text_x, rect.y, rect.right() - text_x - 4.0, rect.h),
                 label,
-                TextStyle::new(12.0, true, if active { palette.accent_ink } else { palette.muted }),
+                TextStyle::new(11.5, active, palette.text),
             );
         }
         if !self.compact && self.height > 400.0 {
-            let hint = R::new(16.0, self.height - 18.0 - 62.0, width - 32.0, 62.0);
-            painter.fill(hint, 12.0, palette.surface_alt);
-            painter.stroke(hint, 12.0, 1.0, palette.border);
-            painter.text(
-                R::new(hint.x + 13.0, hint.y + 11.0, hint.w - 26.0, 16.0),
-                "빠른 실행",
-                TextStyle::new(10.0, true, palette.muted),
-            );
-            painter.text(
-                R::new(hint.x + 13.0, hint.y + 29.0, hint.w - 26.0, 20.0),
-                &format_hotkey(&self.config.hotkey),
-                TextStyle::new(11.0, true, palette.text),
-            );
+            let x = 22.0;
+            let y = self.height - 22.0 - 46.0;
+            painter.text(R::new(x, y, width - 40.0, 16.0), "빠른 실행", TextStyle::new(10.0, false, palette.muted));
+            let mut key_x = x;
+            for part in format_hotkey(&self.config.hotkey).split(" + ") {
+                let key_width = painter.graphics.measure(part, 10.0, true, 300.0, false).0.ceil() + 14.0;
+                let key = R::new(key_x, y + 22.0, key_width, 24.0);
+                crate::ui::kit::card(painter, palette, key, CONTROL_RADIUS, palette.layer);
+                painter.text(key, part, TextStyle::new(10.0, true, palette.text).centered());
+                key_x += key_width + 6.0;
+            }
         }
     }
 
@@ -879,8 +881,8 @@ impl Frame<'_> {
             let labels = if self.ultra { ["폴더", "파일", "링크"] } else { ["＋  폴더", "＋  파일", "＋  링크"] };
             let styles = [
                 ButtonStyle::primary(palette),
-                ButtonStyle::soft(palette),
-                ButtonStyle::soft(palette),
+                ButtonStyle::outline(palette),
+                ButtonStyle::outline(palette),
             ];
             for index in 0..3 {
                 let rect = R::new(left + padding + index as f32 * (button_width + gap), y, button_width, 34.0);
@@ -893,33 +895,27 @@ impl Frame<'_> {
                 "자주 쓰는 파일, 폴더, 웹 링크를 원하는 순서로 관리하세요.",
                 TextStyle::new(11.0, false, palette.muted),
             );
-            let y = top + 9.0;
-            let mut x = content_right - 112.0;
-            button(painter, kit, palette, W_ADD_LINK, R::new(x, y, 112.0, 38.0), "＋  웹 링크", ButtonStyle::soft(palette).radius(10.0), true);
-            x -= 120.0;
-            button(painter, kit, palette, W_ADD_FILE, R::new(x, y, 112.0, 38.0), "＋  파일 추가", ButtonStyle::soft(palette).radius(10.0), true);
-            x -= 120.0;
-            button(painter, kit, palette, W_ADD_FOLDER, R::new(x, y, 112.0, 38.0), "＋  폴더 추가", ButtonStyle::primary(palette).radius(10.0), true);
+            let y = top + 10.0;
+            let mut x = content_right - 104.0;
+            button(painter, kit, palette, W_ADD_LINK, R::new(x, y, 104.0, 34.0), "＋  웹 링크", ButtonStyle::outline(palette), true);
+            x -= 112.0;
+            button(painter, kit, palette, W_ADD_FILE, R::new(x, y, 104.0, 34.0), "＋  파일 추가", ButtonStyle::outline(palette), true);
+            x -= 112.0;
+            button(painter, kit, palette, W_ADD_FOLDER, R::new(x, y, 104.0, 34.0), "＋  폴더 추가", ButtonStyle::primary(palette), true);
             list_top = top + 55.0 + 18.0;
         }
 
+        // Fluent list: a section label, then one layer card per item.
         let card = R::new(left + padding, list_top, (width - padding * 2.0).max(1.0), (self.height - list_top - padding).max(40.0));
-        painter.fill(card, 14.0, palette.surface);
-        painter.stroke(card, 14.0, 1.0, palette.border);
-        painter.text(
-            R::new(card.x + 18.0, card.y + 15.0, 160.0, 24.0),
-            "등록 항목",
-            TextStyle::new(12.0, true, palette.text),
-        );
-        let badge = R::new(card.right() - 18.0 - 46.0, card.y + 15.0, 46.0, 24.0);
-        painter.fill(badge, 8.0, palette.surface_alt);
-        painter.text(
-            badge,
-            &format!("{}개", self.config.items.len()),
-            TextStyle::new(10.0, true, palette.muted).centered(),
-        );
+        let label_width = painter.graphics.measure("등록 항목", 11.0, true, 300.0, false).0.ceil();
+        painter.text(R::new(card.x, card.y, label_width + 2.0, 24.0), "등록 항목", TextStyle::new(11.0, true, palette.text));
+        let count = format!("{}개", self.config.items.len());
+        let count_width = painter.graphics.measure(&count, 9.5, true, 300.0, false).0.ceil() + 16.0;
+        let badge = R::new(card.x + label_width + 10.0, card.y + 2.0, count_width, 20.0);
+        painter.fill(badge, 10.0, palette.surface_hover);
+        painter.text(badge, &count, TextStyle::new(9.5, true, palette.muted).centered());
 
-        let viewport = R::new(card.x + 12.0, card.y + 48.0, (card.w - 30.0).max(1.0), (card.h - 60.0).max(1.0));
+        let viewport = R::new(card.x, card.y + 30.0, (card.w - 14.0).max(1.0), (card.h - 30.0).max(1.0));
         self.viewport = viewport;
         let pitch = row_height(self.ultra);
         let count = self.config.items.len();
@@ -931,12 +927,12 @@ impl Frame<'_> {
         let scroll = self.scroll;
         for index in 0..count {
             let row_y = viewport.y + index as f32 * pitch - scroll;
-            let rect = R::new(viewport.x, row_y + 4.0, viewport.w, pitch - 8.0);
+            let rect = R::new(viewport.x, row_y + 2.0, viewport.w, pitch - 4.0);
             let visible = rect.overlaps(viewport);
             self.paint_item_row(painter, kit, index, rect, viewport, visible);
         }
         if self.content_height > viewport.h {
-            let track = R::new(viewport.right() + 2.0, viewport.y, 10.0, viewport.h);
+            let track = R::new(viewport.right() + 2.0, viewport.y, 12.0, viewport.h);
             scrollbar(painter, kit, palette, W_SCROLL, track, scroll, self.content_height);
         }
         // Restore the card's top edge over any partially scrolled row.
@@ -946,7 +942,7 @@ impl Frame<'_> {
         let palette = self.palette;
         let center_y = viewport.y + viewport.h / 2.0;
         let plus = R::new(viewport.x + viewport.w / 2.0 - 23.0, center_y - 66.0, 46.0, 46.0);
-        painter.fill(plus, 14.0, palette.accent_soft);
+        painter.fill(plus, SURFACE_RADIUS, palette.accent_soft);
         painter.text(plus, "＋", TextStyle::new(24.0, false, palette.accent_ink).centered());
         let title = if self.ultra { "항목이 없습니다" } else { "아직 등록된 바로가기가 없습니다" };
         let hint = if self.ultra {
@@ -990,8 +986,8 @@ impl Frame<'_> {
             ItemType::Folder => GLYPH_FOLDER,
             ItemType::File => GLYPH_FILE,
         };
-        let actions_width = 48.0 + 5.0 + 34.0 + 5.0 + 34.0 + 5.0 + 34.0;
-        let text_left = rect.x + 12.0 + 40.0 + 11.0;
+        let actions_width = 4.0 * 32.0 + 3.0 * 4.0;
+        let text_left = rect.x + 16.0 + 28.0 + 14.0;
         let text_width = if self.ultra {
             (rect.right() - text_left - 8.0).max(40.0)
         } else {
@@ -1009,12 +1005,14 @@ impl Frame<'_> {
         let name = fit(&item.name, 12.0, true);
         let path = fit(&item.path, 9.0, false);
 
+        let tile = R::new(rect.x + 16.0, rect.y + (rect.h - 28.0) / 2.0, 28.0, 28.0);
+        let key = icon_key(&item.path, item.item_type);
+        let icon = (item.item_type != ItemType::Url).then(|| self.icons.get(&key).cloned()).flatten();
         painter.clip(viewport, |painter| {
-            painter.fill(rect, 11.0, palette.surface_alt);
-            painter.stroke(rect, 11.0, 1.0, palette.border);
-            let tile = R::new(rect.x + 12.0, rect.y + 11.0, 40.0, 40.0);
-            painter.fill(tile, 10.0, palette.accent_soft);
-            painter.text(tile, glyph, TextStyle::new(17.0, false, palette.accent_ink).icon());
+            crate::ui::kit::card(painter, palette, rect, SURFACE_RADIUS, palette.layer);
+            if icon.is_none() {
+                painter.text(tile, glyph, TextStyle::new(17.0, false, palette.muted).icon());
+            }
             painter.text(
                 R::new(text_left, rect.y + 11.0, text_width, 22.0),
                 &name,
@@ -1027,21 +1025,28 @@ impl Frame<'_> {
             );
         });
 
+        if let Some(image) = &icon {
+            if viewport.encloses(tile) {
+                painter.image(&key, image, tile);
+            }
+        }
+
         // Row actions: only fully visible rows are clickable.
         let y = if self.ultra { rect.bottom() - 40.0 } else { rect.y + (rect.h - 32.0) / 2.0 };
         let mut x = rect.right() - 8.0 - actions_width;
+        let quiet = ButtonStyle { text: palette.text, ..ButtonStyle::ghost(palette) }.sized(12.0).icon();
         let spec: [(&str, f32, ButtonStyle, bool); 4] = [
-            ("수정", 48.0, ButtonStyle::ghost(palette).sized(10.0), true),
+            (GLYPH_EDIT, 32.0, quiet, true),
             (
                 GLYPH_DELETE,
-                34.0,
+                32.0,
                 ButtonStyle { text: palette.danger, hover: palette.danger_soft, ..ButtonStyle::ghost(palette) }
-                    .sized(15.0)
+                    .sized(12.0)
                     .icon(),
                 true,
             ),
-            ("↑", 34.0, ButtonStyle::ghost(palette).sized(10.0), can_up),
-            ("↓", 34.0, ButtonStyle::ghost(palette).sized(10.0), can_down),
+            (GLYPH_UP, 32.0, quiet, can_up),
+            (GLYPH_DOWN, 32.0, quiet, can_down),
         ];
         for (offset, (label, width, style, enabled)) in spec.into_iter().enumerate() {
             let target = R::new(x, y, width, 32.0);
@@ -1050,15 +1055,14 @@ impl Frame<'_> {
             } else if enabled {
                 kit.focusables.push(base + offset as Wid);
             }
-            x += width + 5.0;
+            x += width + 4.0;
         }
     }
 
     /// A settings card; returns its rect. `content` lays out below the header.
     fn card_frame(&self, painter: &Painter<'_>, rect: R, title: &str, description: &str) {
         let palette = self.palette;
-        painter.fill(rect, 14.0, palette.surface);
-        painter.stroke(rect, 14.0, 1.0, palette.border);
+        crate::ui::kit::card(painter, palette, rect, SURFACE_RADIUS, palette.layer);
         painter.text(
             R::new(rect.x + 18.0, rect.y + 16.0, rect.w - 36.0, 20.0),
             title,
@@ -1153,9 +1157,7 @@ impl Frame<'_> {
             }
             kit.hit(field, ids[index]);
             painter.text(label_rect, field_labels[index], TextStyle::new(10.0, true, palette.muted));
-            painter.fill(field, 9.0, palette.surface_alt);
-            let focused = kit.focus == Some(ids[index]);
-            painter.stroke(field, 9.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
+            crate::ui::kit::text_field(painter, palette, field, kit.focus == Some(ids[index]));
             edit_rects[index] = Some(field);
         }
         let apply = if narrow {
@@ -1191,7 +1193,7 @@ impl Frame<'_> {
         });
         let (status_text, tone) = registration_text(self.startup);
         let control_y = if self.compact { card.y + 50.0 } else { card.y + 22.0 };
-        let toggle = R::new(card.right() - 18.0 - 46.0, control_y, 46.0, 28.0);
+        let toggle = R::new(card.right() - 18.0 - 40.0, control_y, 40.0, 28.0);
         let pill_width = painter.graphics.measure(status_text, 9.0, true, 400.0, false).0 + 16.0;
         let pill = if self.compact {
             R::new(card.x + 12.0, control_y, pill_width.min(card.w - 80.0), 28.0)
@@ -1199,7 +1201,7 @@ impl Frame<'_> {
             R::new(toggle.x - 12.0 - pill_width, control_y, pill_width, 28.0)
         };
         painter.clip(viewport, |painter| {
-            painter.fill(pill, 8.0, palette.surface_alt);
+            painter.fill(pill, CONTROL_RADIUS, palette.surface_hover);
             painter.text(pill, status_text, TextStyle::new(9.0, true, tone_color(tone, palette)).centered());
         });
         if viewport.encloses(toggle) {
@@ -1287,7 +1289,7 @@ impl Frame<'_> {
             );
         });
         let control_y = if self.compact { card.y + 50.0 } else { card.y + 22.0 };
-        let toggle = R::new(card.right() - 18.0 - 46.0, control_y, 46.0, 28.0);
+        let toggle = R::new(card.right() - 18.0 - 40.0, control_y, 40.0, 28.0);
         let (text, tone) = file_status_text(self.config.file_search, self.file_status);
         if self.config.file_search && *self.file_status == FileStatus::NeedsAdmin {
             let label = "관리자 권한으로 다시 시작";
@@ -1310,7 +1312,7 @@ impl Frame<'_> {
                 R::new(toggle.x - 12.0 - pill_width, control_y, pill_width, 28.0)
             };
             painter.clip(viewport, |painter| {
-                painter.fill(pill, 8.0, palette.surface_alt);
+                painter.fill(pill, CONTROL_RADIUS, palette.surface_hover);
                 painter.text(pill, &text, TextStyle::new(9.0, true, tone_color(tone, palette)).centered());
             });
         }
@@ -1334,7 +1336,7 @@ impl Frame<'_> {
                 );
             });
             let control_y = if self.compact { card.y + 50.0 } else { card.y + 22.0 };
-            let toggle = R::new(card.right() - 18.0 - 46.0, control_y, 46.0, 28.0);
+            let toggle = R::new(card.right() - 18.0 - 40.0, control_y, 40.0, 28.0);
             if viewport.encloses(toggle) {
                 switch(painter, kit, palette, W_ADMIN_STARTUP, toggle, !self.config.admin_startup_exe.is_empty());
             } else {
@@ -1453,7 +1455,7 @@ impl Frame<'_> {
             R::new(card.right() - 18.0 - info_width, card.y + 16.0, info_width, 34.0)
         };
         painter.clip(viewport, |painter| {
-            painter.fill(info_rect, 9.0, palette.surface_alt);
+            painter.fill(info_rect, CONTROL_RADIUS, palette.surface_alt);
             let mut style = TextStyle::new(10.0, true, palette.text).centered();
             style.wrap = self.ultra;
             painter.text(info_rect, &info, style);

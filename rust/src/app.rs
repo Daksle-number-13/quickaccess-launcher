@@ -577,6 +577,7 @@ impl App {
         match notice {
             Notice::Results(results) => {
                 if results.generation == self.popup.file_generation && self.popup.pane_open {
+                    self.request_hit_icons(&results.hits);
                     self.popup.set_files(results.hits, results.total);
                     self.with_popup_view(|popup, data, _| popup.paint(data));
                 }
@@ -717,9 +718,9 @@ impl App {
 
     pub fn paint_settings(&mut self) {
         let palette = self.palette;
-        let Self { settings, config, .. } = self;
+        let Self { settings, config, icons, .. } = self;
         if let Some(settings) = settings {
-            settings.paint(config, palette);
+            settings.paint(config, palette, icons);
         }
     }
 
@@ -975,6 +976,18 @@ impl App {
         for item in &self.config.items {
             if item.item_type != ItemType::Url {
                 self.validator.validate(&item.id, &item.path);
+            }
+        }
+    }
+
+    /// Shell icons for PC file results. Registered types share one icon per
+    /// extension, so this costs a lookup per new type, not per file.
+    fn request_hit_icons(&self, hits: &[crate::filesearch::Hit]) {
+        for hit in hits {
+            let item_type = if hit.is_dir { ItemType::Folder } else { ItemType::File };
+            let key = icon_key(&hit.path, item_type);
+            if !self.icons.contains_key(&key) {
+                self.icon_service.request(&key, &hit.path);
             }
         }
     }
@@ -2158,6 +2171,7 @@ pub mod dev {
                     crate::ui::kit::set_edit_text(app.popup.file_edit, "보고서");
                     app.on_file_query_changed();
                     if matches!(status, FileStatus::Ready { .. }) {
+                        app.request_hit_icons(&hits);
                         app.popup.set_files(hits.clone(), 2_847);
                     }
                     app.with_popup_view(|popup, data, _| popup.paint(data));
