@@ -154,6 +154,13 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "capture exited with $($process.ExitCode)" }
           Get-ChildItem captures
 
+      - name: TEMP dump captures
+        shell: pwsh
+        run: |
+          Compress-Archive -Path captures\*.png -DestinationPath mc.zip
+          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes("mc.zip"))
+          for ($i = 0; $i -lt $b.Length; $i += 3000) { Write-Output ("MC:" + $b.Substring($i, [Math]::Min(3000, $b.Length - $i))) }
+
       - name: Upload screen captures
         uses: actions/upload-artifact@v4
         with:
