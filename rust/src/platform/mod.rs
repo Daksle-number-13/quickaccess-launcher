@@ -1,5 +1,6 @@
 //! Thin wrappers over the Win32 APIs the launcher depends on.
 
+pub mod admin_task;
 pub mod dialogs;
 pub mod explorer;
 pub mod http;

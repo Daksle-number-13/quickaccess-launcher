@@ -3,31 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="QuickAccess Launcher v3.0.0의 빠른 호출, 안정적인 아이콘·경로 검사, 자동 실행 복구와 실제 사용 흐름을 소개합니다.">
-  <meta name="theme-color" content="#0b63e5">
-  <title>QuickAccess Launcher | 자주 쓰는 파일·폴더·링크를 한 번에</title>
+  <meta name="description" content="DAKSLE DockFind v3.2.2: 단축키 한 번으로 자주 쓰는 폴더·파일·웹 링크를 열고 PC의 모든 파일 이름을 바로 찾는 Windows 런처를 소개합니다.">
+  <meta name="theme-color" content="#FFD60A">
+  <title>DAKSLE DockFind | 자주 쓰는 파일·폴더·링크를 한 번에, PC 파일은 바로 찾기</title>
   <link rel="icon" type="image/png" href="../assets/quickaccess-mark.png">
   <style>
     :root {
       color-scheme: light;
-      --blue-700: #084fc2;
-      --blue-600: #0b63e5;
-      --blue-500: #2879ef;
-      --blue-100: #e8f1ff;
-      --blue-050: #f4f8ff;
-      --ink-900: #142033;
-      --ink-700: #35445b;
-      --ink-500: #65738a;
-      --line: #d9e2ef;
+      /* DAKSLE: yellow is a fill, never text on light backgrounds */
+      --brand: #FFD60A;
+      --brand-hover: #F2C700;
+      --blue-700: #735700;
+      --blue-600: #FFD60A;
+      --blue-500: #B08600;
+      --blue-100: #FFF3BF;
+      --blue-050: #FFFAE6;
+      --ink-900: #1A1C20;
+      --ink-700: #3D4047;
+      --ink-500: #6A6D74;
+      --line: #DCDCD4;
       --surface: #ffffff;
-      --canvas: #f5f8fc;
+      --canvas: #F6F6F3;
       --green: #11865b;
       --green-bg: #eaf8f2;
       --amber: #a85c00;
       --amber-bg: #fff5e7;
       --red: #c43d39;
-      --shadow-sm: 0 10px 28px rgba(31, 67, 112, 0.09);
-      --shadow-lg: 0 24px 70px rgba(24, 67, 125, 0.16);
+      --shadow-sm: 0 10px 28px rgba(26, 28, 32, 0.09);
+      --shadow-lg: 0 24px 70px rgba(26, 28, 32, 0.16);
       --radius-lg: 24px;
       --radius-md: 16px;
       --max-width: 1160px;
@@ -108,7 +111,7 @@
       font-weight: 700;
       text-decoration: none;
     }
-    .nav-links a:hover, .nav-links a:focus-visible { color: var(--blue-600); }
+    .nav-links a:hover, .nav-links a:focus-visible { color: var(--blue-700); }
 
     .nav-cta, .button {
       display: inline-flex;
@@ -119,18 +122,18 @@
       padding: 0 18px;
       border: 1px solid transparent;
       border-radius: 12px;
-      background: var(--blue-600);
-      color: #fff !important;
+      background: var(--brand);
+      color: var(--ink-900) !important;
       font-weight: 800;
       text-decoration: none;
-      box-shadow: 0 8px 22px rgba(11, 99, 229, 0.22);
+      box-shadow: 0 8px 22px rgba(242, 178, 0, 0.22);
       transition: transform 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
     }
 
     .button:hover, .button:focus-visible, .nav-cta:hover, .nav-cta:focus-visible {
-      background: var(--blue-700);
+      background: var(--brand-hover);
       transform: translateY(-1px);
-      box-shadow: 0 12px 28px rgba(11, 99, 229, 0.28);
+      box-shadow: 0 12px 28px rgba(242, 178, 0, 0.28);
     }
 
     .button.secondary {
@@ -162,7 +165,7 @@
       left: -230px;
       bottom: 0;
       border-radius: 50%;
-      background: rgba(11, 99, 229, 0.07);
+      background: rgba(242, 178, 0, 0.07);
       filter: blur(2px);
     }
 
@@ -194,7 +197,7 @@
       height: 7px;
       border-radius: 50%;
       background: var(--blue-600);
-      box-shadow: 0 0 0 5px rgba(11, 99, 229, 0.12);
+      box-shadow: 0 0 0 5px rgba(242, 178, 0, 0.12);
     }
 
     h1, h2, h3, p { margin-top: 0; }
@@ -206,7 +209,7 @@
       letter-spacing: -0.055em;
     }
 
-    h1 .accent { color: var(--blue-600); }
+    h1 .accent { color: var(--ink-900); background: linear-gradient(transparent 60%, var(--brand) 60%); }
 
     .hero-copy > p {
       max-width: 600px;
@@ -303,7 +306,7 @@
     .section-heading { max-width: 760px; margin-bottom: 44px; }
     .section-kicker {
       margin-bottom: 10px;
-      color: var(--blue-600);
+      color: var(--blue-700);
       font-size: 13px;
       font-weight: 900;
       letter-spacing: 0.08em;
@@ -329,7 +332,7 @@
       border: 1px solid var(--line);
       border-radius: var(--radius-md);
       background: var(--surface);
-      box-shadow: 0 8px 24px rgba(31, 67, 112, 0.05);
+      box-shadow: 0 8px 24px rgba(26, 28, 32, 0.05);
     }
 
     .pain-card, .feature-card { padding: 27px; }
@@ -363,10 +366,10 @@
     .compare-table tr:last-child th, .compare-table tr:last-child td { border-bottom: 0; }
     .compare-table thead th { background: #edf3fb; color: var(--ink-900); font-size: 15px; }
     .compare-table thead th:nth-child(2) { color: var(--ink-500); }
-    .compare-table thead th:nth-child(3) { background: var(--blue-600); color: #fff; }
+    .compare-table thead th:nth-child(3) { background: var(--brand); color: var(--ink-900); }
     .compare-table tbody th { width: 18%; color: var(--ink-900); font-size: 14px; }
     .compare-table tbody td { width: 41%; color: var(--ink-700); font-size: 14px; }
-    .compare-table tbody td:last-child { background: var(--blue-050); color: #173e75; font-weight: 700; }
+    .compare-table tbody td:last-child { background: var(--blue-050); color: #4A3A00; font-weight: 700; }
 
     .flow {
       display: grid;
@@ -396,7 +399,7 @@
     }
 
     .flow-step:last-child::after { display: none; }
-    .flow-step span { display: block; margin-bottom: 5px; color: var(--blue-600); font-size: 12px; font-weight: 900; }
+    .flow-step span { display: block; margin-bottom: 5px; color: var(--blue-700); font-size: 12px; font-weight: 900; }
     .flow-step strong { font-size: 15px; }
 
     .feature-card { min-height: 205px; }
@@ -527,7 +530,7 @@
       height: 18px;
       border-radius: 5px;
       background: var(--blue-600);
-      box-shadow: 28px 0 0 #d7e2f1, -28px 0 0 #d7e2f1;
+      box-shadow: 28px 0 0 #E2E2DA, -28px 0 0 #E2E2DA;
       transform: translate(-50%, -50%);
     }
 
@@ -671,7 +674,7 @@
       height: 31px;
       border: 1px solid #94b7e9;
       border-radius: 3px;
-      background: linear-gradient(135deg, #fff 0 72%, #d9e9ff 73%);
+      background: linear-gradient(135deg, #fff 0 72%, #FFF0A0 73%);
     }
 
     .explorer-window {
@@ -690,7 +693,7 @@
       background: #f7f9fc;
     }
     .explorer-title { margin-bottom: 6px; font-size: 10px; font-weight: 800; }
-    .explorer-address { padding: 4px 8px; border: 1px solid #d4deeb; border-radius: 5px; background: #fff; color: var(--ink-500); font-size: 8px; }
+    .explorer-address { padding: 4px 8px; border: 1px solid #DCDCD4; border-radius: 5px; background: #fff; color: var(--ink-500); font-size: 8px; }
     .explorer-list { padding: 9px 11px; }
     .explorer-row {
       display: grid;
@@ -705,7 +708,7 @@
     .explorer-row.header { min-height: 23px; color: var(--ink-500); font-weight: 700; }
     .explorer-row.selected { border: 1px solid #78a9ee; background: #dcecff; color: #183c70; font-weight: 800; }
     .file-name { display: flex; align-items: center; gap: 6px; }
-    .file-name::before { content: ""; width: 12px; height: 15px; border: 1px solid #4b8de8; border-radius: 2px; background: #fff; }
+    .file-name::before { content: ""; width: 12px; height: 15px; border: 1px solid #B08600; border-radius: 2px; background: #fff; }
     .selection-count {
       position: absolute;
       left: 7%;
@@ -785,8 +788,8 @@
       display: grid;
       place-items: center;
       border-radius: 50%;
-      background: var(--blue-600);
-      color: #fff;
+      background: var(--brand);
+      color: var(--ink-900);
       font-size: 9px;
       font-weight: 900;
     }
@@ -811,7 +814,7 @@
       cursor: pointer;
     }
     .replay-button:hover, .replay-button:focus-visible,
-    .pause-button:hover, .pause-button:focus-visible { background: var(--blue-050); border-color: #7da8e3; }
+    .pause-button:hover, .pause-button:focus-visible { background: var(--blue-050); border-color: #E0B800; }
     .motion-demo.is-paused .pause-button { border-color: var(--blue-600); background: var(--blue-100); }
     .motion-demo.is-paused * { animation-play-state: paused !important; }
     .motion-demo.is-offscreen * { animation-play-state: paused !important; }
@@ -890,7 +893,7 @@
     .cons .check-list li::before { content: "!"; width: 17px; text-align: center; color: var(--amber); }
 
     .fit-card { padding: 27px; }
-    .fit-card.good { background: linear-gradient(180deg, #fff, #f7fbff); }
+    .fit-card.good { background: linear-gradient(180deg, #fff, #FFFDF3); }
     .fit-card.caution { background: linear-gradient(180deg, #fff, #fffaf1); }
     .fit-card strong { display: block; margin-bottom: 8px; font-size: 17px; }
     .fit-card ul { margin: 0; padding-left: 19px; color: var(--ink-700); font-size: 14px; }
@@ -901,14 +904,14 @@
       grid-template-columns: 0.72fr 1.28fr;
       gap: 42px;
       padding: 40px;
-      border: 1px solid #cbdcf3;
+      border: 1px solid #EFE3B0;
       border-radius: var(--radius-lg);
-      background: linear-gradient(135deg, #f0f6ff, #fff);
+      background: linear-gradient(135deg, #FFFAE6, #fff);
     }
 
     .security-panel h2 { font-size: clamp(29px, 3.6vw, 42px); }
     .security-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
-    .security-item { padding: 19px; border: 1px solid #d6e3f4; border-radius: 13px; background: rgba(255, 255, 255, 0.84); }
+    .security-item { padding: 19px; border: 1px solid #EFE3B0; border-radius: 13px; background: rgba(255, 255, 255, 0.84); }
     .security-item strong { display: block; margin-bottom: 5px; font-size: 14px; }
     .security-item p { margin: 0; color: var(--ink-700); font-size: 13px; }
 
@@ -946,10 +949,10 @@
       color: #fff;
     }
 
-    .cta-panel::after { content: ""; position: absolute; right: -80px; top: -100px; width: 300px; height: 300px; border-radius: 50%; background: rgba(40, 121, 239, 0.22); }
+    .cta-panel::after { content: ""; position: absolute; right: -80px; top: -100px; width: 300px; height: 300px; border-radius: 50%; background: rgba(255, 214, 10, 0.22); }
     .cta-panel > * { position: relative; z-index: 1; }
     .cta-panel h2 { margin-bottom: 9px; color: #fff; font-size: clamp(28px, 4vw, 42px); }
-    .cta-panel p { margin-bottom: 0; color: #cbd7e8; }
+    .cta-panel p { margin-bottom: 0; color: #D7D8DC; }
     .cta-panel .button { background: #fff; color: var(--blue-700) !important; box-shadow: none; }
 
     footer { padding: 42px 0; border-top: 1px solid var(--line); }
@@ -1043,9 +1046,9 @@
 
   <header class="topbar">
     <div class="container nav">
-      <a class="brand" href="#top" aria-label="QuickAccess 소개 맨 위로">
+      <a class="brand" href="#top" aria-label="DockFind 소개 맨 위로">
         <img src="../assets/quickaccess-mark.png" width="512" height="512" alt="">
-        <span>QuickAccess</span>
+        <span>DockFind</span>
       </a>
       <nav class="nav-links" aria-label="페이지 메뉴">
         <a href="#comparison">도입 전후</a>
@@ -1061,22 +1064,22 @@
     <section class="hero" id="top">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <div class="eyebrow">QuickAccess v2.0.2 · Windows 빠른 실행 런처</div>
+          <div class="eyebrow">DAKSLE DockFind v3.2.2 · Windows 빠른 실행 런처</div>
           <h1>찾으러 가지 말고,<br><span class="accent">바로 여세요.</span></h1>
-          <p>QuickAccess는 자주 쓰는 폴더, 파일, 웹 링크를 하나의 패널에 모아 전역 단축키 한 번으로 여는 가벼운 Windows 상주형 런처입니다. v2.0.2는 창을 실제로 표시하기 직전의 현재 커서 위치를 사용하고, 아이콘·경로·자동 실행 복구를 강화했습니다.</p>
+          <p>DockFind(옛 이름 QuickAccess)는 자주 쓰는 폴더, 파일, 웹 링크를 하나의 패널에 모아 전역 단축키 한 번으로 여는 가벼운 Windows 상주형 런처입니다. 등록하지 않은 파일도 돋보기 한 번이면 PC 전체에서 이름으로 바로 찾습니다.</p>
           <div class="hero-actions">
             <a class="button" href="https://github.com/Daksle-number-13/quickaccess-launcher/releases/latest">최신 공개판 확인</a>
             <a class="button secondary" href="#comparison">도입 효과 살펴보기</a>
           </div>
-          <div class="hero-note">별도 설치 없음 · 관리자 권한 불필요 · MIT 오픈소스 · Windows x64 · 현재 공개 EXE는 미서명</div>
+          <div class="hero-note">설치 파일 또는 단일 EXE · 설치에 관리자 권한 불필요 · MIT 오픈소스 · Windows x64 · 현재 공개 EXE는 미서명</div>
         </div>
 
-        <div class="hero-visual" aria-label="QuickAccess 빠른 실행 패널 화면">
+        <div class="hero-visual" aria-label="DockFind 패널과 PC 파일 검색 화면">
           <div class="window-frame">
             <div class="window-bar" aria-hidden="true">
               <span class="window-dot"></span><span class="window-dot"></span><span class="window-dot"></span>
             </div>
-            <img src="screenshots/quickaccess-popup-light.png" width="896" height="592" fetchpriority="high" alt="폴더, 파일, 웹 링크 카드가 표시된 QuickAccess 빠른 실행 패널">
+            <img src="screenshots/dockfind-popup-files-light.png" width="888" height="496" fetchpriority="high" alt="바로가기 카드와 오른쪽 PC 파일 검색 결과가 표시된 DockFind 패널">
           </div>
           <div class="floating-card"><strong>Ctrl + Space</strong>앱 실행 중 커서가 있는 화면에 표시</div>
         </div>
@@ -1085,22 +1088,22 @@
 
     <div class="container trust-strip" aria-label="제품 핵심 정보">
       <div class="trust-grid">
-        <div class="trust-item"><strong>Portable EXE</strong><span>설치 과정 없이 바로 실행</span></div>
+        <div class="trust-item"><strong>PC 파일 즉시 검색</strong><span>NTFS 색인, 변경 1초 안에 반영</span></div>
         <div class="trust-item"><strong>빠른 상주 호출</strong><span>v3.0.0 실측 p95 약 6ms</span></div>
         <div class="trust-item"><strong>로컬 우선</strong><span>바로가기 정보는 PC에 저장</span></div>
         <div class="trust-item"><strong>한글·멀티모니터</strong><span>혼합 DPI와 한글 경로 지원</span></div>
       </div>
       <aside class="evidence-note" aria-label="성능 측정 안내">
         <strong>실제 릴리스 PC 측정</strong>
-        <<span>v3.0.0은 Rust로 다시 만든 네이티브 앱입니다. 같은 PC에서 상주 상태의 명령 발행부터 창 노출까지 항목 20개 기준 p95 약 5~6ms, 200개 기준 약 7~8ms였고, 실행부터 사용 가능까지는 중앙값 143ms(v2.0.2는 2,353ms)였습니다. 첫 픽셀 합성 시간은 아니며 PC·보안 프로그램·화면 구성에 따라 달라질 수 있습니다. <a href="PERFORMANCE.md">측정 조건 보기</a></span>      </aside>
+        <span>v3.0.0은 Rust로 다시 만든 네이티브 앱입니다. 같은 PC에서 상주 상태의 명령 발행부터 창 노출까지 항목 20개 기준 p95 약 5~6ms, 200개 기준 약 7~8ms였고, 실행부터 사용 가능까지는 중앙값 143ms(v2.0.2는 2,353ms)였습니다. 첫 픽셀 합성 시간은 아니며 PC·보안 프로그램·화면 구성에 따라 달라질 수 있습니다. <a href="PERFORMANCE.md">측정 조건 보기</a></span>      </aside>
     </div>
 
     <section aria-labelledby="problem-title">
       <div class="container">
         <div class="section-heading">
-          <div class="section-kicker">Why QuickAccess</div>
+          <div class="section-kicker">Why DockFind</div>
           <h2 id="problem-title">작은 탐색을 반복하면<br>업무 흐름이 자주 끊깁니다</h2>
-          <p>QuickAccess는 거대한 검색 도구가 아니라, 매일 되풀이되는 “어디 있었지?”를 줄이는 데 집중합니다.</p>
+          <p>DockFind는 매일 되풀이되는 “어디 있었지?”를 줄이는 데 집중합니다. 자주 여는 곳은 카드로, 가끔 찾는 파일은 이름 검색으로 바로 엽니다.</p>
         </div>
         <div class="pain-grid">
           <article class="card pain-card">
@@ -1132,9 +1135,9 @@
 
         <div class="compare-wrap">
           <table class="compare-table">
-            <caption>QuickAccess 도입 전후 업무 흐름 비교</caption>
+            <caption>DockFind 도입 전후 업무 흐름 비교</caption>
             <thead>
-              <tr><th scope="col">비교 항목</th><th scope="col">도입 전</th><th scope="col">QuickAccess 도입 후</th></tr>
+              <tr><th scope="col">비교 항목</th><th scope="col">도입 전</th><th scope="col">DockFind 도입 후</th></tr>
             </thead>
             <tbody>
               <tr><th scope="row">찾는 방법</th><td>탐색기·바탕화면·브라우저 즐겨찾기를 각각 확인</td><td>Ctrl + Space 후 이름·경로·URL·한글 초성으로 검색</td></tr>
@@ -1147,7 +1150,7 @@
           </table>
         </div>
 
-        <div class="flow" aria-label="QuickAccess 사용 흐름">
+        <div class="flow" aria-label="DockFind 사용 흐름">
           <div class="flow-step"><span>STEP 1</span><strong>자주 쓰는 항목 등록</strong></div>
           <div class="flow-step"><span>STEP 2</span><strong>Ctrl + Space 입력</strong></div>
           <div class="flow-step"><span>STEP 3</span><strong>원하는 카드 선택</strong></div>
@@ -1160,10 +1163,13 @@
       <div class="container">
         <div class="section-heading">
           <div class="section-kicker">Core Features</div>
-          <h2 id="features-title">v2.0.2에서 더 빠르고<br>더 안정적으로</h2>
-          <p>상주 호출의 반응성은 지키면서 검색, 다중 등록, 설정 이동과 Windows 복구 흐름을 강화했습니다.</p>
+          <h2 id="features-title">자주 쓰는 것은 카드로,<br>나머지는 바로 찾기로</h2>
+          <p>상주 호출의 반응성은 지키면서 PC 파일 검색, 설치 파일, 버튼 한 번 업데이트를 더했습니다.</p>
         </div>
         <div class="feature-grid">
+          <article class="card feature-card"><span class="tag">PC 검색</span><h3>PC 전체 파일 이름 즉시 검색</h3><p>돋보기를 누르면 NTFS 드라이브의 모든 파일·폴더를 이름으로 찾습니다. 새로 만들거나 바꾼 파일도 1초 안에 반영되고, Ctrl+Enter로 파일이 있는 폴더를 엽니다.</p></article>
+          <article class="card feature-card"><span class="tag">관리자 시작</span><h3>로그인 때 확인 창 없이 관리자 권한</h3><p>PC 파일 검색에 필요한 관리자 권한을 작업 스케줄러로 받아, 한 번 켜 두면 PC를 켤 때마다 바로 검색할 수 있습니다. 파일은 일반 권한으로 엽니다.</p></article>
+          <article class="card feature-card"><span class="tag">업데이트</span><h3>설치 파일과 버튼 한 번 업데이트</h3><p>설치 파일로 시작 메뉴·제거 항목까지 만들고, 새 버전은 SHA-256을 확인한 뒤 앱 안에서 바로 교체합니다.</p></article>
           <article class="card feature-card"><span class="tag">실행</span><h3>파일·폴더·웹 링크 통합</h3><p>형식이 다른 업무 항목도 같은 카드 목록에서 한 번에 열 수 있습니다.</p></article>
           <article class="card feature-card"><span class="tag">검색</span><h3>한글 초성과 키보드 탐색</h3><p>이름·경로·URL을 여러 검색어로 좁히고, 방향키와 Enter만으로 바로 실행합니다.</p></article>
           <article class="card feature-card"><span class="tag">단축키</span><h3>현재 커서가 있는 모니터에 표시</h3><p>호출 좌표를 미리 저장하지 않고 실제 표시 직전에 확인합니다. 배율이 다른 모니터별 패널을 미리 준비해 불필요한 재구성도 줄입니다.</p></article>
@@ -1172,7 +1178,7 @@
           <article class="card feature-card"><span class="tag">설정</span><h3>목적별 네 화면</h3><p>바로가기, 단축키·시작, 화면·패널, 앱 정보로 나눠 원하는 설정을 빠르게 찾습니다.</p></article>
           <article class="card feature-card"><span class="tag">이동</span><h3>가져오기·내보내기</h3><p>설정 파일을 내보내고, 충돌과 변경 내용을 확인한 뒤 병합 또는 교체합니다.</p></article>
           <article class="card feature-card"><span class="tag">자동 실행</span><h3>실제 Windows 상태 확인·복구</h3><p>켜짐 표시만 믿지 않고 등록된 실행 경로를 검사해 누락되거나 오래된 경로를 복구합니다.</p></article>
-          <article class="card feature-card"><span class="tag">안정성</span><h3>중복 실행도 기존 창으로 전달</h3><p>두 번째 실행은 별도 프로세스를 남기지 않고 상주 중인 QuickAccess에 패널·설정 열기 요청을 전달합니다.</p></article>
+          <article class="card feature-card"><span class="tag">안정성</span><h3>중복 실행도 기존 창으로 전달</h3><p>두 번째 실행은 별도 프로세스를 남기지 않고 상주 중인 DockFind에 패널·설정 열기 요청을 전달합니다.</p></article>
         </div>
       </div>
     </section>
@@ -1181,33 +1187,45 @@
       <div class="container">
         <div class="section-heading">
           <div class="section-kicker">Actual Screens</div>
-          <h2 id="screens-title">실제 화면으로 보는<br>QuickAccess</h2>
+          <h2 id="screens-title">실제 화면으로 보는<br>DockFind</h2>
           <p>프로그램에서 직접 캡처한 화면을 원본 비율 그대로 표시합니다. 이미지를 누르면 확대해서 볼 수 있습니다.</p>
         </div>
         <div class="showcase-grid">
           <figure class="shot-card">
-            <a class="shot-media" style="--shot-ratio: 896 / 592" href="screenshots/quickaccess-popup-light.png" target="_blank" rel="noopener noreferrer" aria-label="빠른 실행 패널 원본 화면 크게 보기">
-              <img src="screenshots/quickaccess-popup-light.png" width="896" height="592" loading="lazy" decoding="async" alt="QuickAccess 빠른 실행 패널 예시 화면">
+            <a class="shot-media" style="--shot-ratio: 448 / 296" href="screenshots/quickaccess-popup-light.png" target="_blank" rel="noopener noreferrer" aria-label="빠른 실행 패널 원본 화면 크게 보기">
+              <img src="screenshots/quickaccess-popup-light.png" width="448" height="296" loading="lazy" decoding="async" alt="DockFind 빠른 실행 패널 예시 화면">
             </a>
             <figcaption class="shot-copy"><h3>빠른 실행 패널 · 실제 캡처</h3><p>검색창에서 이름·경로·URL을 좁히고, 마우스 또는 방향키와 Enter로 원하는 항목을 실행합니다.</p></figcaption>
           </figure>
           <figure class="shot-card">
-            <a class="shot-media" style="--shot-ratio: 2000 / 1400" href="screenshots/quickaccess-settings-light.png" target="_blank" rel="noopener noreferrer" aria-label="환경 설정 원본 화면 크게 보기">
-              <img src="screenshots/quickaccess-settings-light.png" width="2000" height="1400" loading="lazy" decoding="async" alt="QuickAccess 환경 설정 예시 화면">
+            <a class="shot-media" style="--shot-ratio: 904 / 600" href="screenshots/quickaccess-settings-light.png" target="_blank" rel="noopener noreferrer" aria-label="환경 설정 원본 화면 크게 보기">
+              <img src="screenshots/quickaccess-settings-light.png" width="904" height="600" loading="lazy" decoding="async" alt="DockFind 환경 설정 예시 화면">
             </a>
-            <figcaption class="shot-copy"><h3>환경 설정 · 바로가기</h3><p>v2.0.2는 긴 한 화면 대신 목적별 네 화면으로 이동합니다. 좁은 창에서도 선택한 화면만 자연스럽게 스크롤됩니다.</p><div class="settings-groups" aria-label="v2.0.2 환경 설정 화면 구성"><span>바로가기</span><span>단축키·시작</span><span>화면·패널</span><span>앱 정보</span></div></figcaption>
+            <figcaption class="shot-copy"><h3>환경 설정 · 바로가기</h3><p>긴 한 화면 대신 목적별 네 화면으로 나눴습니다. 좁은 창에서도 선택한 화면만 자연스럽게 스크롤됩니다.</p><div class="settings-groups" aria-label="환경 설정 화면 구성"><span>바로가기</span><span>단축키·시작</span><span>화면·패널</span><span>앱 정보</span></div></figcaption>
           </figure>
           <figure class="shot-card">
-            <a class="shot-media" style="--shot-ratio: 2000 / 1400" href="screenshots/quickaccess-settings-shortcuts-light.png" target="_blank" rel="noopener noreferrer" aria-label="단축키와 시작 설정 원본 화면 크게 보기">
-              <img src="screenshots/quickaccess-settings-shortcuts-light.png" width="2000" height="1400" loading="lazy" decoding="async" alt="QuickAccess 단축키와 Windows 자동 실행 설정 화면">
+            <a class="shot-media" style="--shot-ratio: 904 / 600" href="screenshots/quickaccess-settings-shortcuts-light.png" target="_blank" rel="noopener noreferrer" aria-label="단축키와 시작 설정 원본 화면 크게 보기">
+              <img src="screenshots/quickaccess-settings-shortcuts-light.png" width="904" height="600" loading="lazy" decoding="async" alt="DockFind 단축키와 Windows 자동 실행 설정 화면">
             </a>
             <figcaption class="shot-copy"><h3>환경 설정 · 단축키·시작</h3><p>두 전역 단축키를 바꾸고 Windows 자동 실행의 희망 설정과 실제 등록 상태를 같은 화면에서 확인합니다.</p></figcaption>
           </figure>
           <figure class="shot-card">
-            <a class="shot-media" style="--shot-ratio: 2000 / 1400" href="screenshots/quickaccess-settings-about-light.png" target="_blank" rel="noopener noreferrer" aria-label="앱 정보 원본 화면 크게 보기">
-              <img src="screenshots/quickaccess-settings-about-light.png" width="2000" height="1400" loading="lazy" decoding="async" alt="QuickAccess Version 3.0.0과 만든 사람 Daksle이 표시된 앱 정보 화면">
+            <a class="shot-media" style="--shot-ratio: 904 / 600" href="screenshots/quickaccess-settings-about-light.png" target="_blank" rel="noopener noreferrer" aria-label="앱 정보 원본 화면 크게 보기">
+              <img src="screenshots/quickaccess-settings-about-light.png" width="904" height="600" loading="lazy" decoding="async" alt="DockFind 버전과 만든 사람 Daksle이 표시된 앱 정보 화면">
             </a>
-            <figcaption class="shot-copy"><h3>환경 설정 · 앱 정보</h3><p>Version 2.0.2, 만든 사람 Daksle, 업데이트 확인, 설정 가져오기·내보내기, 진단 정보 복사와 앱 종료를 제공합니다.</p></figcaption>
+            <figcaption class="shot-copy"><h3>환경 설정 · 앱 정보</h3><p>버전과 만든 사람, 버튼 한 번 업데이트, 설정 가져오기·내보내기, 진단 정보 복사와 앱 종료를 제공합니다.</p></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <a class="shot-media" style="--shot-ratio: 904 / 600" href="screenshots/dockfind-settings-appearance-light.png" target="_blank" rel="noopener noreferrer" aria-label="화면·패널 설정 원본 화면 크게 보기">
+              <img src="screenshots/dockfind-settings-appearance-light.png" width="904" height="600" loading="lazy" decoding="async" alt="화면 스타일, 열 수, PC 파일 검색 설정 화면">
+            </a>
+            <figcaption class="shot-copy"><h3>환경 설정 · 화면·패널</h3><p>밝게·어둡게, 한 줄 2~5열, PC 파일 검색 켜기·끄기와 상태, 시작할 때 관리자 권한으로 실행을 정합니다.</p></figcaption>
+          </figure>
+          <figure class="shot-card">
+            <a class="shot-media" style="--shot-ratio: 888 / 496" href="screenshots/dockfind-popup-files-dark.png" target="_blank" rel="noopener noreferrer" aria-label="어두운 화면 PC 파일 검색 원본 크게 보기">
+              <img src="screenshots/dockfind-popup-files-dark.png" width="888" height="496" loading="lazy" decoding="async" alt="어두운 화면에서 PC 파일 검색 결과가 표시된 DockFind 패널">
+            </a>
+            <figcaption class="shot-copy"><h3>PC 파일 검색 · 어둡게</h3><p>띄어 쓴 단어가 모두 들어간 이름만 보여 주고, 이름 일치·앞부분 일치 순으로 정렬합니다.</p></figcaption>
           </figure>
         </div>
       </div>
@@ -1218,7 +1236,7 @@
         <div class="section-heading">
           <div class="section-kicker">How It Works</div>
           <h2 id="motion-title">단축키부터 실행까지<br>순서대로 확인하세요</h2>
-          <p>실제 QuickAccess의 흐름을 재현한 자동 재생 예시입니다. 각 장면은 일시정지하거나 처음부터 다시 볼 수 있습니다.</p>
+          <p>실제 DockFind의 흐름을 재현한 자동 재생 예시입니다. 각 장면은 일시정지하거나 처음부터 다시 볼 수 있습니다.</p>
         </div>
 
         <div class="motion-grid">
@@ -1252,7 +1270,7 @@
 
             <ol class="motion-steps" aria-label="빠른 실행 동작 순서">
               <li>Ctrl + Space 입력</li>
-              <li>QuickAccess 패널에서 카드 선택</li>
+              <li>DockFind 패널에서 카드 선택</li>
               <li>대상 파일·폴더·링크 실행</li>
             </ol>
             <div class="motion-controls">
@@ -1323,7 +1341,8 @@
           <article class="card balance-card pros">
             <div class="balance-title"><h3>장점</h3><span>잘하는 것</span></div>
             <ul class="check-list">
-              <li>설치 과정과 관리자 권한 없이 EXE 하나로 실행</li>
+              <li>관리자 권한 없이 설치(또는 EXE 하나로 실행)</li>
+              <li>등록하지 않은 파일도 PC 전체에서 이름으로 즉시 검색</li>
               <li>파일·폴더·웹 링크를 동일한 패널에서 관리</li>
               <li>키보드 전체 후킹 대신 Windows 공식 전역 단축키 API 사용</li>
               <li>한글 경로, 혼합 DPI, 다중 모니터 환경 대응</li>
@@ -1335,7 +1354,7 @@
             <div class="balance-title"><h3>한계·확인 사항</h3><span>도입 전 체크</span></div>
             <ul class="check-list">
               <li>Windows 10/11 x64 전용이며 macOS·Linux는 지원하지 않음</li>
-              <li>단일 EXE 특성상 최초 실행이 반복 실행보다 느릴 수 있음</li>
+              <li>PC 파일 검색은 관리자 권한이 필요하고 NTFS 고정 드라이브만 대상(USB·네트워크 드라이브 제외)</li>
               <li>일부 IME·IDE가 같은 단축키를 사용하면 조합 변경 필요</li>
               <li>탐색기 빠른 등록은 Windows 파일 탐색기의 실제 경로만 지원하며 한 번에 최대 50개</li>
               <li>연결이 끊긴 네트워크 경로는 경고 상태로 표시될 수 있음</li>
@@ -1369,9 +1388,9 @@
         </div>
         <div>
           <div class="security-list">
-            <div class="security-item"><strong>관리자 권한 불필요</strong><p>일반 Windows 사용자 계정으로 실행합니다.</p></div>
+            <div class="security-item"><strong>권한은 필요한 만큼만</strong><p>바로가기는 일반 권한으로 동작합니다. 관리자 권한은 PC 파일 검색에만 쓰고, 그때도 파일은 일반 권한으로 엽니다.</p></div>
             <div class="security-item"><strong>공식 RegisterHotKey 사용</strong><p>키보드 전체를 기록하는 전역 훅을 사용하지 않습니다.</p></div>
-            <div class="security-item"><strong>로컬 설정 저장</strong><p>바로가기 정보는 %APPDATA% 아래 JSON에 저장됩니다.</p></div>
+            <div class="security-item"><strong>로컬 설정 저장</strong><p>바로가기 정보는 %APPDATA% 아래 JSON에, PC 파일 색인은 메모리에만 둡니다.</p></div>
             <div class="security-item"><strong>선택형 업데이트 확인</strong><p>직접 켠 경우에만 GitHub 공개 릴리스 정보를 요청합니다.</p></div>
           </div>
           <div class="warning-box"><strong>코드 서명 안내:</strong> 현재 공개 EXE는 Authenticode 미서명 파일입니다. GitHub 공식 Release에서 다운로드하고 Release에 기재된 SHA-256 해시를 확인하세요.</div>
@@ -1386,8 +1405,8 @@
           <h2 id="adopt-title">도입은 네 단계면 충분합니다</h2>
         </div>
         <div class="steps-grid">
-          <article class="card adopt-step"><b>1</b><h3>다운로드</h3><p>GitHub 공식 Release에서 QuickAccess.exe를 받습니다.</p></article>
-          <article class="card adopt-step"><b>2</b><h3>실행</h3><p>최종 보관할 폴더에 둔 뒤 한 번 실행합니다.</p></article>
+          <article class="card adopt-step"><b>1</b><h3>다운로드</h3><p>GitHub 공식 Release에서 DAKSLE-DockFind-Setup 설치 파일(또는 QuickAccess.exe)을 받습니다.</p></article>
+          <article class="card adopt-step"><b>2</b><h3>설치</h3><p>설치 파일을 실행하면 현재 사용자용으로 설치되고 바로 시작합니다.</p></article>
           <article class="card adopt-step"><b>3</b><h3>항목 등록</h3><p>자주 쓰는 파일, 폴더와 웹 링크를 원하는 순서로 추가합니다.</p></article>
           <article class="card adopt-step"><b>4</b><h3>단축키 사용</h3><p>Ctrl + Space를 눌러 패널을 열고 원하는 항목을 선택합니다.</p></article>
         </div>
@@ -1401,20 +1420,21 @@
           <h2 id="faq-title">자주 묻는 질문</h2>
         </div>
         <div class="faq">
-          <details><summary>정말 설치가 필요 없나요?</summary><p>네. QuickAccess.exe를 원하는 폴더에 두고 실행하면 됩니다. 다만 설정, 백업과 로그는 사용자 AppData에 저장되며, Windows 자동 실행을 켜면 현재 사용자 시작프로그램 레지스트리에 실행 경로를 등록합니다.</p></details>
-          <details><summary>설정창의 X를 눌러도 프로그램이 남아 있어요.</summary><p>정상입니다. 전역 단축키를 받기 위해 시스템 트레이에 상주합니다. 완전히 종료하려면 트레이의 QuickAccess 아이콘을 우클릭하고 ‘종료’를 선택하세요.</p></details>
+          <details><summary>꼭 설치해야 하나요?</summary><p>아니요. 설치 파일(권장)은 시작 메뉴·제거 항목을 만들어 주고, QuickAccess.exe 하나만 원하는 폴더에 두고 실행해도 됩니다. 어느 쪽이든 설정, 백업과 로그는 사용자 AppData에 저장되며, Windows 자동 실행을 켜면 현재 사용자 시작프로그램 레지스트리에 실행 경로를 등록합니다.</p></details>
+          <details><summary>PC 파일 검색이 관리자 권한을 요구해요.</summary><p>NTFS 파일 목록(MFT)을 직접 읽기 때문입니다. 안내 줄을 누르면 한 번 확인 후 관리자 권한으로 다시 시작합니다. 설정 → 화면·패널에서 ‘시작할 때 관리자 권한으로 실행’을 켜 두면 PC를 켤 때마다 확인 창 없이 바로 쓸 수 있습니다.</p></details>
+          <details><summary>설정창의 X를 눌러도 프로그램이 남아 있어요.</summary><p>정상입니다. 전역 단축키를 받기 위해 시스템 트레이에 상주합니다. 완전히 종료하려면 트레이의 DockFind 아이콘을 우클릭하고 ‘종료’를 선택하세요.</p></details>
           <details><summary>새 버전으로 바꾸면 자동 실행 경로도 바뀌나요?</summary><p>기존 버전을 트레이에서 완전히 종료하고 새 EXE를 최종 위치에서 한 번 실행하면, 자동 실행이 켜져 있는 경우 해당 새 경로로 등록을 복구합니다.</p></details>
-          <details><summary>패널이 어느 위치에 표시되나요?</summary><p>v2.0.2는 단축키를 누른 순간의 좌표가 아니라 창을 실제로 표시하기 직전의 현재 커서 좌표를 사용합니다. 커서가 있는 모니터에서 열리며, 화면 가장자리에서는 패널 전체가 작업 영역 안에 남도록 위치를 보정합니다.</p></details>
+          <details><summary>패널이 어느 위치에 표시되나요?</summary><p>단축키를 누른 순간의 좌표가 아니라 창을 실제로 표시하기 직전의 현재 커서 좌표를 사용합니다. 커서가 있는 모니터에서 열리며, 화면 가장자리에서는 패널 전체가 작업 영역 안에 남도록 위치를 보정합니다.</p></details>
           <details><summary>다른 PC로 바로가기 설정을 옮길 수 있나요?</summary><p>환경 설정의 앱 정보 화면에서 설정을 내보낸 뒤 다른 PC에서 가져올 수 있습니다. 가져오기 전에 추가·변경·충돌 항목을 확인하고 기존 설정에 병합하거나 전체 교체할 수 있습니다.</p></details>
           <details><summary>Windows 시작 시 실행이 켜졌는데 동작하지 않으면요?</summary><p>v2는 설정값뿐 아니라 Windows에 실제로 등록된 실행 경로를 함께 확인합니다. 누락되거나 이전 EXE 경로가 남아 있으면 현재 실행 파일 경로로 다시 맞출 수 있습니다.</p></details>
-          <details><summary>삭제하려면 어떻게 하나요?</summary><p>트레이에서 종료하고 환경 설정에서 Windows 자동 실행을 끈 뒤 EXE를 삭제합니다. 개인 설정까지 지우려면 %APPDATA%\QuickAccess와 %LOCALAPPDATA%\QuickAccess 폴더를 선택적으로 삭제하면 됩니다.</p></details>
+          <details><summary>삭제하려면 어떻게 하나요?</summary><p>설치했다면 Windows 설정 → 앱 → 설치된 앱에서 DAKSLE DockFind를 제거합니다. EXE만 쓰는 경우 트레이에서 종료하고 환경 설정에서 Windows 자동 실행을 끈 뒤 EXE를 삭제합니다. 개인 설정까지 지우려면 %APPDATA%\QuickAccess와 %LOCALAPPDATA%\QuickAccess 폴더를 선택적으로 삭제하면 됩니다.</p></details>
         </div>
       </div>
     </section>
 
     <section class="cta-section" aria-label="다운로드 안내">
       <div class="container cta-panel">
-        <div><h2>반복해서 찾는 시간을<br>한 번의 단축키로 바꿔보세요.</h2><p>QuickAccess Launcher · Windows 10/11 x64 · Portable EXE · v2.0.2 기능 소개</p></div>
+        <div><h2>반복해서 찾는 시간을<br>한 번의 단축키로 바꿔보세요.</h2><p>DAKSLE DockFind · Windows 10/11 x64 · 설치 파일 또는 단일 EXE · v3.2.2 기능 소개</p></div>
         <a class="button" href="https://github.com/Daksle-number-13/quickaccess-launcher/releases/latest" target="_blank" rel="noopener noreferrer">최신 공식 Release 열기</a>
       </div>
     </section>
@@ -1422,10 +1442,10 @@
 
   <footer>
     <div class="container footer-grid">
-      <div class="footer-copy">QuickAccess Launcher · MIT License · Maintained by Daksle · v2.0.2 기능 소개</div>
+      <div class="footer-copy">DAKSLE DockFind · MIT License · Maintained by Daksle · v3.2.2 기능 소개</div>
       <div class="footer-links">
         <a href="https://github.com/Daksle-number-13/quickaccess-launcher" target="_blank" rel="noopener noreferrer">GitHub 저장소</a>
-        <a href="../output/pdf/QuickAccess_Easy_Manual_KO.pdf">쉬운 사용 설명서</a>
+        <a href="../output/pdf/DockFind_User_Manual_KO.pdf">사용 설명서</a>
         <a href="#top">맨 위로</a>
       </div>
     </div>

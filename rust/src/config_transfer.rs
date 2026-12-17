@@ -69,8 +69,15 @@ pub fn export_portable_config(config: &LauncherConfig) -> String {
         "format": PORTABLE_FORMAT,
         "format_version": PORTABLE_FORMAT_VERSION,
         "config_schema_version": CURRENT_SCHEMA_VERSION,
-        "config": config.to_value(),
+        "config": portable_value(config),
     }))
+}
+
+/// The config without machine-specific state (the admin startup task).
+fn portable_value(config: &LauncherConfig) -> serde_json::Value {
+    let mut portable = config.clone();
+    portable.admin_startup_exe.clear();
+    portable.to_value()
 }
 
 /// Atomically write an export to an explicitly selected destination.
@@ -329,7 +336,7 @@ pub fn preview_config_import(
     }
     parsed.sort_by_key(|entry| (entry.item.order, entry.source_index));
 
-    let (result, counts, removed, settings_changed) = match mode {
+    let (mut result, counts, removed, settings_changed) = match mode {
         ImportMode::Replace => {
             let (result, counts, removed) = preview_replace(current, &incoming, &parsed)?;
             (result, counts, removed, !settings_equal(current, &incoming))
@@ -339,6 +346,8 @@ pub fn preview_config_import(
             (result, counts, removed, false)
         }
     };
+    // The admin startup task belongs to this PC, not to the backup.
+    result.admin_startup_exe = current.admin_startup_exe.clone();
     Ok(ImportPreview {
         mode,
         added: counts.added,
