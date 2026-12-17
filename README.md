@@ -22,8 +22,8 @@
 Rust 소스는 [`rust/`](rust/README.md)에 있고, 바뀐 점은 [변경 기록](CHANGELOG.md)에
 정리했습니다.
 
-처음 사용하는 분은 실제 화면이 포함된
-[QuickAccess 쉬운 사용 설명서](output/pdf/QuickAccess_Easy_Manual_KO.pdf)를
+처음 사용하는 분은 실제 화면이 포함된 DockFind 사용 설명서
+([PDF](output/pdf/DockFind_User_Manual_KO.pdf) · [Markdown](docs/USER-MANUAL-KO.md))를
 따라 하면 됩니다.
 
 기능과 도입 전후 비교, 실제 동작 예시는
@@ -192,21 +192,30 @@ Windows Shell/GDI API를 직접 사용합니다. 자동 테스트는 캐싱·중
 
 ## 소개 문서와 매뉴얼 갱신
 
-문서용 화면은 샘플 데이터를 넣은 실제 UI 클래스를 실행해 캡처합니다. 화면과 PDF를
-다시 만들려면 개발 의존성을 설치한 Windows 데스크톱에서 다음 순서로 실행합니다.
+문서용 화면은 실제 앱이 샘플 데이터로 그린 화면입니다. `QuickAccess.exe --capture <폴더>`가
+패널·PC 파일 검색·설정 네 화면을 밝게/어둡게 PNG로 저장하며, CI도 PR마다 같은 파일을
+`screen-captures` 아티팩트로 올립니다. 필요한 파일을 `docs\screenshots\`에 다음 이름으로 복사합니다.
+
+| 캡처 파일 | 문서용 이름 |
+|---|---|
+| `popup-light.png` | `quickaccess-popup-light.png` |
+| `settings-items-light.png` | `quickaccess-settings-light.png` |
+| `settings-shortcuts-light.png` | `quickaccess-settings-shortcuts-light.png` |
+| `settings-about-light.png` | `quickaccess-settings-about-light.png` |
+| `popup-search-light.png` | `dockfind-popup-search-light.png` |
+| `popup-files-light.png` | `dockfind-popup-files-light.png` |
+| `popup-files-admin-light.png` | `dockfind-popup-files-admin-light.png` |
+| `settings-appearance-light.png` | `dockfind-settings-appearance-light.png` |
+| `popup-files-dark.png` | `dockfind-popup-files-dark.png` |
 
 ```powershell
-python devtools\preview_ui.py popup docs\screenshots\quickaccess-popup-light.png --appearance light
-python devtools\preview_ui.py settings docs\screenshots\quickaccess-settings-light.png --appearance light --page items
-python devtools\preview_ui.py settings docs\screenshots\quickaccess-settings-shortcuts-light.png --appearance light --page shortcuts
-python devtools\preview_ui.py settings docs\screenshots\quickaccess-settings-about-light.png --appearance light --page about
 python devtools\build_user_manual.py
 ```
 
-최종 PDF는 `output\pdf\QuickAccess_Easy_Manual_KO.pdf`에 생성됩니다. 배포 전에는
-Poppler의 `pdftoppm` 등으로 모든 페이지를 PNG로 렌더링해 글자 잘림, 겹침과 이미지
-비율을 확인하세요. 소개 HTML은 `docs\quickaccess-introduction.html`을 로컬
-브라우저에서 열어 네 화면 이미지, 내부 링크와 두 자동 재생 예시를 점검합니다.
+최종 PDF는 `output\pdf\DockFind_User_Manual_KO.pdf`에 생성됩니다(Windows는 맑은 고딕,
+Linux는 `fonts-nanum`의 나눔바른고딕 사용). 본문은 `docs\USER-MANUAL-KO.md`와 같게 유지하세요.
+배포 전에는 Poppler의 `pdftoppm` 등으로 모든 페이지를 PNG로 렌더링해 글자 잘림, 겹침과
+이미지 비율을 확인하세요.
 
 ## 단일 EXE 빌드
 
