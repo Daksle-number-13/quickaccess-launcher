@@ -66,6 +66,8 @@ def collect_license_entries(cargo: str, manifest: Path) -> dict[str, bytes]:
     entries: dict[str, bytes] = {
         "QuickAccess-LICENSE.txt": (ROOT / "LICENSE").read_bytes(),
         "THIRD_PARTY_NOTICES.md": (ROOT / "THIRD_PARTY_NOTICES.md").read_bytes(),
+        # The embedded Mabinogi Classic font must ship with its notice.
+        "FONT-LICENSE-Mabinogi.txt": (ROOT / "assets" / "FONT-LICENSE-Mabinogi.txt").read_bytes(),
     }
     lines = []
     for package in shipped_crates(cargo, manifest):

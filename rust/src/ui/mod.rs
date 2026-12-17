@@ -1,5 +1,6 @@
 pub mod capture;
 pub mod dialog;
+pub mod fonts;
 pub mod gfx;
 pub mod kit;
 pub mod popup;

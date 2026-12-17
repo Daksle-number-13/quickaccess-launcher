@@ -735,7 +735,7 @@ impl Popup {
 
     fn ensure_font(&mut self) {
         let pixels = (12.0 * self.scale()).round() as i32;
-        if self.edit_font.is_none() || self.edit_font_pixels != pixels {
+        if self.edit_font.as_ref().map_or(true, |font| !font.matches(pixels, self.edit_font_pixels)) {
             let font = EditFont::create(pixels);
             font.apply(self.edit);
             font.apply(self.file_edit);

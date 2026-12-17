@@ -182,6 +182,20 @@ def screenshot(name: str, max_width: float, caption: str, max_height: float | No
     return KeepTogether([framed, Paragraph(caption, CAPTION)])
 
 
+def screenshot_pair(left: tuple[str, str], right: tuple[str, str], height: float) -> Table:
+    """Two screenshots side by side at the same height, each with a caption."""
+    cells = []
+    for name, caption in (left, right):
+        path = SHOTS / name
+        with PILImage.open(path) as image:
+            width, tall = image.size
+        shown = Image(str(path), width=width * height / tall, height=height)
+        cells.append([shown, Paragraph(caption, CAPTION)])
+    table = Table([cells], colWidths=[CONTENT_WIDTH / 2] * 2, hAlign="CENTER")
+    table.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
+    return table
+
+
 def step(number: int, title: str, description: str) -> Table:
     badge = Paragraph(f"<b>{number}</b>", ParagraphStyle(f"Badge{number}", parent=BODY, fontName="BodyBold",
                                                        fontSize=11, leading=16, alignment=TA_CENTER, textColor=INK))
@@ -500,17 +514,24 @@ def build_story() -> list[Flowable]:
     # ── 6. Appearance ────────────────────────────────────────────────────
     story += chapter(6, "화면·패널 설정", "설정 → 03 화면·패널")
     story += [
-        screenshot("dockfind-settings-appearance-light.png", W, "화면 스타일, 열 수, PC 파일 검색, 시작할 때 관리자 권한으로 실행", max_height=80 * mm),
+        screenshot("dockfind-settings-appearance-light.png", W, "화면 스타일, 글꼴, 열 수, PC 파일 검색, 시작할 때 관리자 권한으로 실행", max_height=80 * mm),
         grid([
             ("항목", "선택지"),
             ("화면 스타일", "시스템(Windows 설정을 따름) / 밝게 / 어둡게"),
+            ("글꼴 (v3.2.3~)", "맑은 고딕(기본) / 마비옛체. 누르는 즉시 모든 화면과 검색창에 적용"),
             ("패널 레이아웃", "한 줄에 2열 / 3열(기본) / 4열 / 5열"),
             ("PC 파일 검색", "켜기(기본)·끄기, 상태 표시, 관리자 권한으로 다시 시작 버튼"),
             ("시작할 때 관리자 권한으로 실행", "끄기(기본)·켜기. PC 파일 검색이 켜져 있을 때만 보임(3장)"),
         ], [1.3, 3]),
         Spacer(1, 2 * mm),
         Paragraph("PC 파일 검색 상태 표시: <b>사용 중 · ○개</b>(정상) / 목록 만드는 중 · ○개 / 관리자 권한 필요 / 사용할 수 없음 / 꺼짐", BODY),
-        screenshot("dockfind-popup-files-dark.png", W * 0.55, "어둡게 스타일"),
+        Paragraph("마비옛체는 앱 안에 들어 있어 따로 설치하지 않아도 되고, PC 전체에 설치되지도 않습니다. 글꼴에 없는 일부 기호는 Windows 기본 글꼴로 표시됩니다. 이 프로그램에는 마비노기가 제공한 마비옛체 서체가 적용되어 있습니다(저작권 ㈜넥슨코리아, 사용 조건은 설치 폴더의 FONT-LICENSE-Mabinogi.txt).", BODY),
+        Spacer(1, 2 * mm),
+        screenshot_pair(
+            ("dockfind-popup-mabinogi-light.png", "마비옛체 글꼴"),
+            ("dockfind-popup-mabinogi-dark.png", "마비옛체 · 어둡게 스타일"),
+            62 * mm,
+        ),
         PageBreak(),
     ]
 

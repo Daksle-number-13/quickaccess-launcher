@@ -28,7 +28,7 @@ use crate::diagnostics::{APP_AUTHOR, APP_VERSION};
 use crate::filesearch::Status as FileStatus;
 use crate::geometry::{center_in_work_area, settings_dimensions, Size};
 use crate::hotkey::describe_conflict_risk;
-use crate::model::{AppearanceMode, ItemType, LauncherConfig, LauncherItem};
+use crate::model::{AppearanceMode, ItemType, LauncherConfig, LauncherItem, UiFont};
 use crate::platform::MonitorContext;
 use crate::startup_rules::{RegistrationState, RegistrationStatus};
 use crate::ui::gfx::{Align, Painter, Surface, TextStyle, R};
@@ -49,6 +49,7 @@ const W_ADD_FILE: Wid = 21;
 const W_ADD_LINK: Wid = 22;
 const W_APPEARANCE: Wid = 30;
 const W_COLUMNS: Wid = 40;
+const W_FONT: Wid = 70;
 const W_STARTUP: Wid = 50;
 const W_APPLY_HOTKEYS: Wid = 51;
 const W_EDIT_PANEL: Wid = 52;
@@ -265,6 +266,12 @@ impl Settings {
         self.invalidate();
     }
 
+    /// Drop text measured with the previous font and redraw.
+    pub fn font_changed(&mut self) {
+        self.ellipsis_cache.clear();
+        self.invalidate();
+    }
+
     pub fn apply_palette(&self, palette: &Palette) {
         apply_window_chrome(self.hwnd, palette, false);
         set_edit_palette(palette);
@@ -452,7 +459,7 @@ impl Settings {
     fn place_edits(&mut self, rects: [Option<R>; 2]) {
         let scale = self.scale();
         let pixels = (12.0 * scale).round() as i32;
-        if self.edit_font.is_none() || self.edit_font_pixels != pixels {
+        if self.edit_font.as_ref().map_or(true, |font| !font.matches(pixels, self.edit_font_pixels)) {
             let font = EditFont::create(pixels);
             for edit in self.edits {
                 font.apply(edit);
@@ -569,6 +576,10 @@ impl Settings {
             let mode = [AppearanceMode::System, AppearanceMode::Light, AppearanceMode::Dark]
                 [(id - W_APPEARANCE) as usize];
             return vec![Action::SetAppearance(mode)];
+        }
+        if (W_FONT..W_FONT + 2).contains(&id) {
+            let font = [UiFont::Malgun, UiFont::Mabinogi][(id - W_FONT) as usize];
+            return vec![Action::SetFont(font)];
         }
         if (W_COLUMNS..W_COLUMNS + 4).contains(&id) {
             return vec![Action::SetColumns(i64::from(id - W_COLUMNS) + 2)];
@@ -1210,7 +1221,7 @@ impl Frame<'_> {
             left,
             width,
             "화면·패널",
-            "눈에 편한 스타일과 한 줄에 표시할 항목 수를 선택합니다.",
+            "눈에 편한 스타일과 글꼴, 한 줄에 표시할 항목 수를 선택합니다.",
         );
         let viewport = self.begin_scroll(top, left, width);
         let mut y = viewport.y - self.scroll;
@@ -1220,13 +1231,25 @@ impl Frame<'_> {
             AppearanceMode::Light => 1,
             AppearanceMode::Dark => 2,
         };
-        let rows: [(&str, &str, Wid, &[&str], usize, f32); 2] = [
+        let font = match self.config.font {
+            UiFont::Malgun => 0,
+            UiFont::Mabinogi => 1,
+        };
+        let rows: [(&str, &str, Wid, &[&str], usize, f32); 3] = [
             (
                 "화면 스타일",
                 "시스템 설정을 따르거나 밝게·어둡게 고정합니다.",
                 W_APPEARANCE,
                 &["시스템", "밝게", "어둡게"],
                 appearance,
+                198.0,
+            ),
+            (
+                "글꼴",
+                "앱 글자를 맑은 고딕 또는 마비옛체로 표시합니다.",
+                W_FONT,
+                &["맑은 고딕", "마비옛체"],
+                font,
                 198.0,
             ),
             (

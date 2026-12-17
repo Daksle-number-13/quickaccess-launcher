@@ -31,7 +31,7 @@ use crate::filesearch::{FileSearch, Notice, Status as FileStatus};
 use crate::geometry::Point;
 use crate::hotkey::{Binding, HotkeyApi, HotkeyManager, ParsedHotkey};
 use crate::icons::{icon_key, IconImage, IconService};
-use crate::model::{normalize_web_url, AppearanceMode, ItemType, LauncherConfig};
+use crate::model::{normalize_web_url, AppearanceMode, ItemType, LauncherConfig, UiFont};
 use crate::platform::explorer::{resolve_target, ExplorerTarget};
 use crate::platform::native_icons::NativeIconApi;
 use crate::platform::registry::{os_description, StartupManager};
@@ -89,6 +89,7 @@ pub enum Action {
     MoveItem(String, i64),
     SetColumns(i64),
     SetAppearance(AppearanceMode),
+    SetFont(UiFont),
     SetStartup(bool),
     SetUpdates(bool),
     ApplyHotkeys(String, String),
@@ -344,6 +345,7 @@ pub fn install(store: ConfigStore, load: LoadResult, options: &RunOptions) -> wi
     MAIN_HWND.store(main_hwnd.0 as isize, Ordering::SeqCst);
 
     let palette = palette_for(load.config.appearance_mode);
+    crate::ui::fonts::set_choice(load.config.font);
     let app = App {
         config: load.config.clone(),
         statuses: HashMap::new(),
@@ -1184,6 +1186,21 @@ impl App {
         }
     }
 
+    pub fn set_font(&mut self, font: UiFont) {
+        if self.commit(|config| { config.font = font; Ok(()) }, "글꼴 설정을 저장하지 못했습니다") {
+            self.apply_font();
+        }
+    }
+
+    /// Redraw every window with the saved font.
+    fn apply_font(&mut self) {
+        crate::ui::fonts::set_choice(self.config.font);
+        if let Some(settings) = &mut self.settings {
+            settings.font_changed();
+        }
+        self.popup.invalidate();
+    }
+
     pub fn set_update_checks(&mut self, enabled: bool) {
         let previous = self.config.check_updates;
         if !self.commit(|config| { config.check_updates = enabled; Ok(()) }, "업데이트 확인 설정을 저장하지 못했습니다") {
@@ -1518,7 +1535,11 @@ impl App {
             .map(|old| old.id.clone())
             .collect();
         let updates_changed = candidate.check_updates != previous.check_updates;
+        let font_changed = candidate.font != previous.font;
         self.config = candidate;
+        if font_changed {
+            self.apply_font();
+        }
         if updates_changed {
             self.update_generation += 1;
             if self.config.check_updates {
@@ -1920,6 +1941,12 @@ fn run_action(action: Action) {
                 app.refresh_settings();
             });
         }
+        Action::SetFont(font) => {
+            with_app(|app| {
+                app.set_font(font);
+                app.refresh_settings();
+            });
+        }
         Action::SetStartup(enabled) => {
             with_app(|app| {
                 app.set_startup(enabled);
@@ -2177,6 +2204,30 @@ pub mod dev {
             capture::save_window(toast, &directory.join(format!("toast-{suffix}.png")))?;
             with_app(|app| app.toast.close());
         }
+
+        // The same windows with the embedded Mabinogi Classic font.
+        with_app(|app| app.set_font(UiFont::Mabinogi));
+        for (mode, suffix) in [(AppearanceMode::Light, "light"), (AppearanceMode::Dark, "dark")] {
+            with_app(|app| app.set_appearance(mode));
+            with_app(App::open_panel);
+            pump_for(350);
+            let popup = with_app(|app| app.popup.hwnd).ok_or("no app")?;
+            capture::save_window(popup, &directory.join(format!("popup-mabinogi-{suffix}.png")))?;
+            with_app(|app| app.popup.hide(true));
+            open_settings_page(Page::Appearance);
+            with_app(App::refresh_settings);
+            pump_for(250);
+            let window = with_app(|app| app.settings_mut().map(|settings| settings.hwnd))
+                .flatten()
+                .ok_or("no settings window")?;
+            capture::save_window(window, &directory.join(format!("settings-appearance-mabinogi-{suffix}.png")))?;
+            with_app(|app| {
+                if let Some(settings) = app.settings_mut() {
+                    settings.hide();
+                }
+            });
+        }
+        with_app(|app| app.set_font(UiFont::Malgun));
         Ok(())
     }
 
