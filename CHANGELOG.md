@@ -2,7 +2,21 @@
 
 이 프로젝트는 [Semantic Versioning](https://semver.org/)을 따릅니다.
 
-## 3.2.2 — 미배포
+## 3.2.3 — 미배포
+
+### 새 기능
+
+- **글꼴 선택**(설정 → 화면·패널 → 글꼴): 맑은 고딕(기본) 또는 마비옛체.
+  고르면 패널·설정·알림·입력창이 바로 바뀝니다. 설정 값 `font`는 `mabinogi`일 때만 저장해
+  기본 설정 파일은 그대로이고, 설정 내보내기·가져오기에 포함됩니다.
+  - 넥슨 마비옛체(`assets/Mabinogi_Classic_TTF.ttf`)를 수정·서브셋 없이 EXE에 내장하고
+    DirectWrite 메모리 글꼴 모음(그림)과 프로세스 전용 GDI 글꼴(입력창)로만 씁니다.
+    PC에 글꼴을 설치하지 않습니다. 굵은 글자는 DirectWrite가 합성하고, 글꼴에 없는
+    기호는 Windows 대체 글꼴로 그립니다. 불러오지 못하면 맑은 고딕으로 그립니다.
+  - 사용 조건 `FONT-LICENSE-Mabinogi.txt`를 설치 폴더와 라이선스 원문 묶음에 넣었습니다.
+  - `--capture`에 마비옛체 화면(`popup-mabinogi-*`, `settings-appearance-mabinogi-*`)을 추가했습니다.
+
+## 3.2.2 — 2026-12-17
 
 ### 새 기능
 

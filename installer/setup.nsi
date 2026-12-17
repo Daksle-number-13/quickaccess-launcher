@@ -1,6 +1,6 @@
 ﻿; DAKSLE DockFind 설치 프로그램 (NSIS 3)
 ; 빌드(저장소 루트에서):
-;   makensis /DVERSION=3.2.2 /DEXE=dist\QuickAccess.exe /DOUTDIR=dist installer\setup.nsi
+;   makensis /DVERSION=3.2.3 /DEXE=dist\QuickAccess.exe /DOUTDIR=dist installer\setup.nsi
 ; 현재 사용자용으로 설치하므로 관리자 권한이 필요 없습니다. 기존 설정
 ; (%APPDATA%\QuickAccess)과 자동 실행 값(QuickAccessLauncher)은 그대로 쓰입니다.
 Unicode true
@@ -87,6 +87,7 @@ Section "프로그램 (필수)" SecMain
   ${EndIf}
   File "${ROOT}\LICENSE"
   File "${ROOT}\THIRD_PARTY_NOTICES.md"
+  File "${ROOT}\assets\FONT-LICENSE-Mabinogi.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${APPNAME}.lnk" "$INSTDIR\${EXENAME}"
@@ -148,6 +149,7 @@ Section "Uninstall"
   Delete "$INSTDIR\${EXENAME}.new"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
+  Delete "$INSTDIR\FONT-LICENSE-Mabinogi.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APPNAME}.lnk"

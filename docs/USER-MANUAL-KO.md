@@ -1,6 +1,6 @@
 # DAKSLE DockFind 사용 설명서
 
-> 버전 3.2.2 · Windows 10/11 64비트 · 2026-12-17 개정
+> 버전 3.2.3 · Windows 10/11 64비트 · 2026-12-17 개정
 > 옛 이름: QuickAccess (v3.1.0 이하)
 
 DockFind는 자주 여는 **폴더·파일·웹 링크**를 단축키 한 번으로 여는 Windows 트레이 런처입니다. v3.2.0부터는 등록하지 않은 **PC 안의 모든 파일·폴더 이름**도 바로 찾을 수 있습니다.
@@ -28,7 +28,7 @@ DockFind는 자주 여는 **폴더·파일·웹 링크**를 단축키 한 번으
 
 ### 설치 파일로 설치 (권장)
 
-1. [GitHub 릴리스](https://github.com/Daksle-number-13/quickaccess-launcher/releases/latest)에서 `DAKSLE-DockFind-Setup-3.2.2.exe`를 받아 실행합니다.
+1. [GitHub 릴리스](https://github.com/Daksle-number-13/quickaccess-launcher/releases/latest)에서 `DAKSLE-DockFind-Setup-3.2.3.exe`를 받아 실행합니다.
 2. 설치 위치는 기본 `%LOCALAPPDATA%\Programs\DAKSLE DockFind`입니다. 바꿀 수 있지만 `C:\Program Files`처럼 관리자 권한이 필요한 폴더는 고를 수 없습니다(고르면 다른 폴더를 고르라는 안내가 나옵니다).
 3. 시작 메뉴 바로가기는 항상 만들고, **바탕화면 바로가기**는 선택할 수 있습니다.
 4. 마지막 화면의 **지금 DAKSLE DockFind 실행**을 체크한 채 마치면 바로 실행됩니다.
@@ -242,11 +242,16 @@ Windows는 자동 실행 프로그램을 관리자 권한으로 시작하지 않
 | 항목 | 선택지 |
 |---|---|
 | 화면 스타일 | 시스템(Windows 설정을 따름) / 밝게 / 어둡게 |
+| 글꼴 (v3.2.3~) | 맑은 고딕(기본) / 마비옛체. 누르는 즉시 모든 화면과 검색창에 적용 |
 | 패널 레이아웃 | 한 줄에 2열 / 3열(기본) / 4열 / 5열 |
 | PC 파일 검색 | 켜기(기본)·끄기, 상태 표시, **관리자 권한으로 다시 시작** 버튼 |
 | 시작할 때 관리자 권한으로 실행 | 끄기(기본)·켜기. PC 파일 검색이 켜져 있을 때만 보임(3장) |
 
 PC 파일 검색 상태 표시: `사용 중 · ○개`(정상) / `목록 만드는 중 · ○개` / `관리자 권한 필요` / `사용할 수 없음` / `꺼짐`
+
+마비옛체는 앱 안에 들어 있어 따로 설치하지 않아도 되고, PC 전체에 설치되지도 않습니다. 글꼴에 없는 일부 기호(⚠ 등)는 Windows 기본 글꼴로 표시됩니다. 이 프로그램에는 마비노기가 제공한 마비옛체 서체가 적용되어 있습니다(저작권 ㈜넥슨코리아, 사용 조건은 설치 폴더의 `FONT-LICENSE-Mabinogi.txt`).
+
+![마비옛체로 바꾼 패널](screenshots/dockfind-popup-mabinogi-light.png)
 
 ![어두운 화면](screenshots/dockfind-popup-files-dark.png)
 

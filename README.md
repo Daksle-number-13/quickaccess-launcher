@@ -33,6 +33,7 @@ Windows 10/11 64비트용이며 별도 런타임이 필요 없습니다.
 - 이름·경로·웹 주소·**한글 초성**으로 즉시 검색, 방향키·`Home`·`End`·`Page Up/Down`·`Enter`로 조작
 - 옮겨지거나 지워진 항목은 빨간 `경로 없음 · 재지정` 카드로 표시하고 눌러서 새 위치 지정
 - 등록한 파일의 실제 아이콘 표시, 시스템/밝게/어둡게 화면, 한 줄 2~5열
+- 글꼴 선택: 맑은 고딕(기본) 또는 앱에 내장한 **마비옛체**(v3.2.3~, 설치 불필요)
 
 ### PC 파일 검색 (v3.2~)
 - 패널의 **돋보기**(또는 패널이 떠 있을 때 `Ctrl+Space` 한 번 더)로 오른쪽 검색 영역 열기
@@ -139,6 +140,8 @@ Windows Shell/GDI API를 직접 사용합니다. 자동 테스트는 캐싱·중
 | `popup-files-light.png` | `dockfind-popup-files-light.png` |
 | `popup-files-admin-light.png` | `dockfind-popup-files-admin-light.png` |
 | `settings-appearance-light.png` | `dockfind-settings-appearance-light.png` |
+| `popup-mabinogi-light.png`, `popup-mabinogi-dark.png` | `dockfind-popup-mabinogi-light.png`, `dockfind-popup-mabinogi-dark.png` |
+| `settings-appearance-mabinogi-light.png` | `dockfind-settings-appearance-mabinogi-light.png` |
 | `popup-files-dark.png` | `dockfind-popup-files-dark.png` |
 
 ```powershell

@@ -159,7 +159,7 @@ fn draw_edit_text(parent: HWND, bitmap: &IWICBitmap) -> windows::core::Result<()
     let graphics = gfx()?;
     let color = crate::ui::kit::edit_text_colorref();
     let channel = |shift: u32| ((color >> shift) & 0xFF) as f32 / 255.0;
-    let family = wide("Malgun Gothic");
+    let (family, collection) = graphics.text_family();
     let locale = wide("ko-KR");
     // 96 DPI makes one DIP one pixel, matching the edit rectangles.
     let properties = D2D1_RENDER_TARGET_PROPERTIES {
@@ -185,8 +185,8 @@ fn draw_edit_text(parent: HWND, bitmap: &IWICBitmap) -> windows::core::Result<()
                 None,
             )?;
             let format = graphics.dwrite.CreateTextFormat(
-                PCWSTR(family.as_ptr()),
-                None,
+                family,
+                collection.as_ref(),
                 DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,

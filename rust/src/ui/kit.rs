@@ -8,7 +8,7 @@ use windows::Win32::Graphics::Dwm::{
 };
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, CreateFontW, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, EndPaint,
-    SetBkColor, SetTextColor, SetWindowRgn, ANSI_CHARSET, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    SetBkColor, SetTextColor, SetWindowRgn, ANSI_CHARSET, CLEARTYPE_QUALITY, DEFAULT_CHARSET, CLIP_DEFAULT_PRECIS,
     DEFAULT_PITCH, FF_DONTCARE, FW_NORMAL, HDC, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
 };
 use windows::Win32::Foundation::COLORREF;
@@ -415,11 +415,12 @@ pub fn apply_round_region(hwnd: HWND, width: i32, height: i32, radius: i32) {
     }
 }
 
-pub struct EditFont(pub HFONT);
+pub struct EditFont(pub HFONT, &'static str);
 
 impl EditFont {
     pub fn create(pixels: i32) -> Self {
-        let family = wide("Malgun Gothic");
+        let name = crate::ui::fonts::gdi_family();
+        let family = wide(name);
         // SAFETY: the family name is NUL-terminated and outlives the call.
         let font = unsafe {
             CreateFontW(
@@ -431,7 +432,7 @@ impl EditFont {
                 0,
                 0,
                 0,
-                ANSI_CHARSET,
+                if name == crate::ui::fonts::DEFAULT_FAMILY { ANSI_CHARSET } else { DEFAULT_CHARSET },
                 OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS,
                 CLEARTYPE_QUALITY,
@@ -439,7 +440,12 @@ impl EditFont {
                 windows::core::PCWSTR(family.as_ptr()),
             )
         };
-        Self(font)
+        Self(font, name)
+    }
+
+    /// Whether this font still matches the size and the chosen UI font.
+    pub fn matches(&self, pixels: i32, current_pixels: i32) -> bool {
+        pixels == current_pixels && self.1 == crate::ui::fonts::gdi_family()
     }
 
     pub fn apply(&self, edit: HWND) {

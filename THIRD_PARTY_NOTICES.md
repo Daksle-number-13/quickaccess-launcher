@@ -45,10 +45,21 @@ v2.x까지의 고지는 해당 버전 태그의 이 파일에 남아 있습니�
 - **Windows 구성요소**: Direct2D, DirectWrite, WIC, WinHTTP 같은 Windows 기본
   구성요소를 호출만 하며, EXE에 포함하지 않습니다.
 
+## 글꼴
+
+- **마비옛체(Mabinogi Classic)**: 이 프로그램에는 마비노기가 제공한 마비옛체
+  서체가 적용되어 있습니다. 모든 권리는 ㈜넥슨코리아에 있습니다.
+  `assets/Mabinogi_Classic_TTF.ttf`를 수정·서브셋 없이 배포 원본 그대로 EXE에
+  내장하며, 설정에서 글꼴을 마비옛체로 골랐을 때만 이 앱 안에서 사용합니다
+  (PC에 글꼴을 설치하지 않음). 사용 조건 전문은
+  [assets/FONT-LICENSE-Mabinogi.txt](assets/FONT-LICENSE-Mabinogi.txt)에 있고,
+  설치 폴더와 라이선스 원문 묶음에도 같은 파일이 들어갑니다.
+- **맑은 고딕**: Windows 기본 글꼴을 호출만 하며, EXE에 포함하지 않습니다.
+
 ## 라이선스 원문 묶음
 
 빌드는 `QuickAccess_Third_Party_Licenses_v버전.zip`을 함께 만듭니다. 이 묶음에는
-위 각 라이브러리의 패키지에 들어 있는 라이선스 원문, 이 고지,
+위 각 라이브러리의 패키지에 들어 있는 라이선스 원문, 이 고지, 마비옛체 사용 조건,
 `CRATE_VERSIONS.txt`(버전과 라이선스 표현식)가 들어 있습니다. 매니페스트에도
 이 묶음의 파일명·크기·SHA-256이 기록됩니다.
 

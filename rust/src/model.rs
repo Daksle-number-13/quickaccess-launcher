@@ -99,6 +99,32 @@ impl AppearanceMode {
     }
 }
 
+/// The font for the app's own text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UiFont {
+    /// Malgun Gothic, the Windows Korean UI font.
+    #[default]
+    Malgun,
+    /// The embedded Mabinogi Classic font (마비옛체).
+    Mabinogi,
+}
+
+impl UiFont {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Malgun => "malgun",
+            Self::Mabinogi => "mabinogi",
+        }
+    }
+
+    fn coerce(value: Option<&Value>) -> Self {
+        match optional_text(value).to_lowercase().as_str() {
+            "mabinogi" => Self::Mabinogi,
+            _ => Self::Malgun,
+        }
+    }
+}
+
 fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
@@ -333,6 +359,8 @@ pub struct LauncherConfig {
     /// The EXE a "start as administrator" scheduled task was registered for;
     /// empty when that task is off. Machine-specific: never exported.
     pub admin_startup_exe: String,
+    /// Font for the app's text; saved only when not the default.
+    pub font: UiFont,
     pub items: Vec<LauncherItem>,
 }
 
@@ -349,6 +377,7 @@ impl LauncherConfig {
             last_update_notice: String::new(),
             file_search: true,
             admin_startup_exe: String::new(),
+            font: UiFont::Malgun,
             items: Vec::new(),
         }
     }
@@ -394,6 +423,7 @@ impl LauncherConfig {
                 config.last_update_notice = optional_text(object.get("last_update_notice"));
                 config.file_search = coerce_bool(object.get("file_search"), true);
                 config.admin_startup_exe = optional_text(object.get("admin_startup_exe"));
+                config.font = UiFont::coerce(object.get("font"));
             }
             Value::Array(items) => raw_items = items.clone(),
             _ => return Err(invalid("Configuration root must be a JSON object or array")),
@@ -452,6 +482,9 @@ impl LauncherConfig {
             }
             if !self.admin_startup_exe.is_empty() {
                 object.insert("admin_startup_exe".to_string(), Value::String(self.admin_startup_exe.clone()));
+            }
+            if self.font != UiFont::Malgun {
+                object.insert("font".to_string(), Value::String(self.font.as_str().to_string()));
             }
         }
         value
@@ -805,5 +838,19 @@ mod tests {
         let value = on.to_value();
         assert_eq!(value["admin_startup_exe"], Value::String(on.admin_startup_exe.clone()));
         assert_eq!(LauncherConfig::from_value(&value, &folders()).unwrap(), on);
+    }
+
+    #[test]
+    fn font_defaults_to_malgun_and_round_trips_mabinogi() {
+        let config = parse(r#"{"items":[]}"#).unwrap();
+        assert_eq!(config.font, UiFont::Malgun);
+        assert!(config.to_value().get("font").is_none());
+        let mut chosen = config.clone();
+        chosen.font = UiFont::Mabinogi;
+        let value = chosen.to_value();
+        assert_eq!(value["font"], Value::String("mabinogi".to_string()));
+        assert_eq!(LauncherConfig::from_value(&value, &folders()).unwrap(), chosen);
+        assert_eq!(parse(r#"{"font":" MABINOGI ","items":[]}"#).unwrap().font, UiFont::Mabinogi);
+        assert_eq!(parse(r#"{"font":"comic","items":[]}"#).unwrap().font, UiFont::Malgun);
     }
 }

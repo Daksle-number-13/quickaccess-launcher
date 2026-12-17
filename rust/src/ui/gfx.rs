@@ -4,7 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use windows::core::{w, PCWSTR};
+use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
@@ -18,7 +18,8 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat, DWRITE_FACTORY_TYPE_SHARED,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory5, IDWriteFontCollection, IDWriteTextFormat,
+    DWRITE_FACTORY_TYPE_SHARED,
     DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
     DWRITE_PARAGRAPH_ALIGNMENT_FAR, DWRITE_PARAGRAPH_ALIGNMENT_NEAR,
@@ -131,6 +132,7 @@ struct FormatKey {
     size_tenths: u32,
     bold: bool,
     icon: bool,
+    mabinogi: bool,
     align: Align,
     valign: Align,
     wrap: bool,
@@ -141,6 +143,9 @@ pub struct Gfx {
     pub dwrite: IDWriteFactory,
     pub wic: IWICImagingFactory,
     formats: RefCell<HashMap<FormatKey, IDWriteTextFormat>>,
+    /// The embedded Mabinogi Classic collection, built on first use; the
+    /// inner `None` records a failed build so Malgun is used instead.
+    mabinogi: RefCell<Option<Option<IDWriteFontCollection>>>,
     icon_font: PCWSTR,
     brand: Arc<IconImage>,
 }
@@ -209,6 +214,7 @@ pub fn gfx() -> windows::core::Result<Arc<Gfx>> {
                 dwrite,
                 wic,
                 formats: RefCell::new(HashMap::new()),
+                mabinogi: RefCell::new(None),
                 icon_font: icon_font_family(),
                 brand,
             })
@@ -218,12 +224,60 @@ pub fn gfx() -> windows::core::Result<Arc<Gfx>> {
     })
 }
 
+/// An in-memory font collection holding only the embedded Mabinogi Classic
+/// file. Needs `IDWriteFactory5` (Windows 10 1709 or later).
+fn mabinogi_collection(dwrite: &IDWriteFactory) -> windows::core::Result<IDWriteFontCollection> {
+    let data = crate::ui::fonts::MABINOGI_TTF;
+    // SAFETY: DirectWrite calls on live interfaces; with no owner object the
+    // loader copies the font bytes before returning.
+    unsafe {
+        let factory: IDWriteFactory5 = dwrite.cast()?;
+        let loader = factory.CreateInMemoryFontFileLoader()?;
+        factory.RegisterFontFileLoader(&loader)?;
+        let file = loader.CreateInMemoryFontFileReference(
+            &factory,
+            data.as_ptr() as *const core::ffi::c_void,
+            data.len() as u32,
+            None,
+        )?;
+        let builder = factory.CreateFontSetBuilder()?;
+        builder.AddFontFile(&file)?;
+        let set = builder.CreateFontSet()?;
+        let collection = factory.CreateFontCollectionFromFontSet(&set)?;
+        collection.cast()
+    }
+}
+
 impl Gfx {
+    fn mabinogi(&self) -> Option<IDWriteFontCollection> {
+        self.mabinogi
+            .borrow_mut()
+            .get_or_insert_with(|| match mabinogi_collection(&self.dwrite) {
+                Ok(collection) => Some(collection),
+                Err(error) => {
+                    crate::log_warn!("Unable to load the Mabinogi Classic font: {error}");
+                    None
+                }
+            })
+            .clone()
+    }
+
+    /// The family and collection for UI text with the chosen font.
+    pub fn text_family(&self) -> (PCWSTR, Option<IDWriteFontCollection>) {
+        if crate::ui::fonts::choice() == crate::model::UiFont::Mabinogi {
+            if let Some(collection) = self.mabinogi() {
+                return (w!("Mabinogi_Classic"), Some(collection));
+            }
+        }
+        (w!("Malgun Gothic"), None)
+    }
+
     fn format(&self, style: &TextStyle) -> windows::core::Result<IDWriteTextFormat> {
         let key = FormatKey {
             size_tenths: (style.size * 10.0).round() as u32,
             bold: style.bold,
             icon: style.icon,
+            mabinogi: !style.icon && crate::ui::fonts::choice() == crate::model::UiFont::Mabinogi,
             align: style.align,
             valign: style.valign,
             wrap: style.wrap,
@@ -231,13 +285,15 @@ impl Gfx {
         if let Some(format) = self.formats.borrow().get(&key) {
             return Ok(format.clone());
         }
-        let family = if style.icon { self.icon_font } else { w!("Malgun Gothic") };
+        let (family, collection) = if style.icon { (self.icon_font, None) } else { self.text_family() };
         let weight = if style.bold { DWRITE_FONT_WEIGHT_BOLD } else { DWRITE_FONT_WEIGHT_NORMAL };
         // SAFETY: DirectWrite calls with static strings on live interfaces.
+        // Characters the embedded font lacks fall back to system fonts, and
+        // bold is synthesized because the font ships a regular face only.
         let format = unsafe {
             let format = self.dwrite.CreateTextFormat(
                 family,
-                None,
+                collection.as_ref(),
                 weight,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
