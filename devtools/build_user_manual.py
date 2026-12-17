@@ -500,7 +500,7 @@ def build_story() -> list[Flowable]:
     # ── 6. Appearance ────────────────────────────────────────────────────
     story += chapter(6, "화면·패널 설정", "설정 → 03 화면·패널")
     story += [
-        screenshot("dockfind-settings-appearance-light.png", W, "화면 스타일, 열 수, PC 파일 검색 켜기·끄기", max_height=95 * mm),
+        screenshot("dockfind-settings-appearance-light.png", W, "화면 스타일, 열 수, PC 파일 검색, 시작할 때 관리자 권한으로 실행", max_height=80 * mm),
         grid([
             ("항목", "선택지"),
             ("화면 스타일", "시스템(Windows 설정을 따름) / 밝게 / 어둡게"),
@@ -510,7 +510,7 @@ def build_story() -> list[Flowable]:
         ], [1.3, 3]),
         Spacer(1, 2 * mm),
         Paragraph("PC 파일 검색 상태 표시: <b>사용 중 · ○개</b>(정상) / 목록 만드는 중 · ○개 / 관리자 권한 필요 / 사용할 수 없음 / 꺼짐", BODY),
-        screenshot("dockfind-popup-files-dark.png", W * 0.8, "어둡게 스타일"),
+        screenshot("dockfind-popup-files-dark.png", W * 0.55, "어둡게 스타일"),
         PageBreak(),
     ]
 
