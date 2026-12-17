@@ -62,6 +62,7 @@ const W_SCROLL: Wid = 59;
 const W_FILE_SEARCH: Wid = 60;
 const W_ELEVATE: Wid = 61;
 const W_CHECK_NOW: Wid = 62;
+const W_ADMIN_STARTUP: Wid = 63;
 const W_ROW: Wid = 1000;
 const ROW_ACTIONS: Wid = 4;
 
@@ -591,6 +592,7 @@ impl Settings {
             W_STARTUP => vec![Action::SetStartup(!config.run_on_startup)],
             W_UPDATES => vec![Action::SetUpdates(!config.check_updates)],
             W_FILE_SEARCH => vec![Action::SetFileSearch(!config.file_search)],
+            W_ADMIN_STARTUP => vec![Action::SetAdminStartup(config.admin_startup_exe.is_empty())],
             W_ELEVATE => vec![Action::RestartElevated],
             W_CHECK_NOW => vec![Action::CheckUpdateNow],
             W_APPLY_HOTKEYS => {
@@ -1097,7 +1099,8 @@ impl Frame<'_> {
         let warning = if self.warnings.is_empty() {
             None
         } else {
-            Some(format!("⚠ {}", self.warnings.join(" ")))
+            // One line per warning, so a sentence never wraps into the next.
+            Some(self.warnings.iter().map(|warning| format!("⚠ {warning}")).collect::<Vec<_>>().join("\n"))
         };
         let header = if self.compact { 42.0 } else { 62.0 };
         let wrap_width = viewport.w - 36.0;
@@ -1294,6 +1297,28 @@ impl Frame<'_> {
             kit.focusables.push(W_FILE_SEARCH);
         }
         y += card_height + 12.0;
+
+        // Start elevated at sign-in through Task Scheduler (file search only).
+        if self.config.file_search {
+            let card_height = if self.compact { 98.0 } else { 72.0 };
+            let card = R::new(viewport.x, y, viewport.w, card_height);
+            painter.clip(viewport, |painter| {
+                self.card_frame(
+                    painter,
+                    card,
+                    "시작할 때 관리자 권한으로 실행",
+                    "PC를 켤 때마다 확인 창 없이 PC 파일 검색을 바로 씁니다. 켤 때 Windows 확인 창이 한 번 뜹니다.",
+                );
+            });
+            let control_y = if self.compact { card.y + 50.0 } else { card.y + 22.0 };
+            let toggle = R::new(card.right() - 18.0 - 46.0, control_y, 46.0, 28.0);
+            if viewport.encloses(toggle) {
+                switch(painter, kit, palette, W_ADMIN_STARTUP, toggle, !self.config.admin_startup_exe.is_empty());
+            } else {
+                kit.focusables.push(W_ADMIN_STARTUP);
+            }
+            y += card_height + 12.0;
+        }
 
         let content = y - 12.0 + self.scroll - viewport.y;
         self.finish_scroll(painter, kit, viewport, content);

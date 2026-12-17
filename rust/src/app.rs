@@ -71,6 +71,8 @@ pub enum Event {
     Instance(InstanceRequest),
     RequestIcons,
     FileSearch(Notice),
+    /// The admin startup task was turned on (`Some(exe)`) or off (`None`).
+    AdminTask { executable: Option<String>, result: Result<(), String> },
 }
 
 /// Work that must run outside the application borrow.
@@ -101,6 +103,7 @@ pub enum Action {
     RevealFile(String),
     RestartElevated,
     SetFileSearch(bool),
+    SetAdminStartup(bool),
     CheckUpdateNow,
     /// Open or close the PC file pane beside the launcher grid.
     ToggleFilePane,
@@ -204,6 +207,8 @@ pub struct App {
     events: Receiver<Event>,
     file_search: FileSearch,
     file_view: FileView,
+    /// A Task Scheduler change for "start as administrator" is running.
+    admin_task_busy: bool,
     file_query_generation: u64,
     update_installing: bool,
 }
@@ -378,6 +383,7 @@ pub fn install(store: ConfigStore, load: LoadResult, options: &RunOptions) -> wi
         events,
         file_search: FileSearch::new(|notice| post_event(Event::FileSearch(notice))),
         file_view: FileView { enabled: load.config.file_search, status: FileStatus::Off },
+        admin_task_busy: false,
         file_query_generation: 0,
         update_installing: false,
     };
@@ -443,6 +449,15 @@ impl App {
         self.request_all_icons();
         if !self.smoke_test && self.config.file_search {
             self.file_search.start();
+        }
+        // The EXE moved (installed elsewhere): re-point the admin startup
+        // task while elevated, which needs no prompt.
+        if !self.smoke_test
+            && !self.config.admin_startup_exe.is_empty()
+            && !self.admin_task_matches()
+            && crate::filesearch::is_elevated()
+        {
+            self.set_admin_startup(true);
         }
         if !self.smoke_test {
             // The replaced EXE may still be exiting; delete it a bit later.
@@ -620,8 +635,71 @@ impl App {
         }
     }
 
+    /// Whether the admin startup task is on and points at this EXE.
+    fn admin_task_matches(&self) -> bool {
+        let registered = &self.config.admin_startup_exe;
+        !registered.is_empty()
+            && std::env::current_exe().is_ok_and(|path| {
+                crate::pyish::normcase(registered) == crate::pyish::normcase(&path.to_string_lossy())
+            })
+    }
+
+    /// Turn "start as administrator" on or off. Registering the scheduled
+    /// task needs one UAC prompt unless this process is already elevated.
+    pub fn set_admin_startup(&mut self, enable: bool) {
+        if self.admin_task_busy {
+            return;
+        }
+        let Ok(executable) = std::env::current_exe().map(|path| path.to_string_lossy().into_owned()) else {
+            return;
+        };
+        self.admin_task_busy = true;
+        self.refresh_settings();
+        let spawned = std::thread::Builder::new().name("QuickAccessAdminTask".to_string()).spawn(move || {
+            let result = platform::admin_task::configure(enable, &executable);
+            post_event(Event::AdminTask { executable: enable.then_some(executable), result });
+        });
+        if spawned.is_err() {
+            self.admin_task_busy = false;
+            self.refresh_settings();
+        }
+    }
+
+    fn finish_admin_startup(&mut self, executable: Option<String>, result: Result<(), String>) {
+        self.admin_task_busy = false;
+        let enabling = executable.is_some();
+        match (&result, enabling) {
+            (Ok(()), _) | (Err(_), false) => {
+                // Turning it off never fails for the user: without the setting
+                // a leftover task is never started.
+                let value = executable.unwrap_or_default();
+                if self.commit(|config| { config.admin_startup_exe = value; Ok(()) }, "관리자 자동 실행 설정을 저장하지 못했습니다") {
+                    if enabling {
+                        self.toast_simple("이제 Windows를 시작하면 관리자 권한으로 실행됩니다.", ToastKind::Success);
+                    } else if let Err(error) = &result {
+                        log_warn!("Admin startup task not removed: {error}");
+                        self.toast_simple("관리자 자동 실행을 껐습니다. 작업 스케줄러 항목은 남아 있을 수 있습니다.", ToastKind::Info);
+                    } else {
+                        self.toast_simple("관리자 자동 실행을 껐습니다.", ToastKind::Success);
+                    }
+                }
+            }
+            (Err(error), true) => {
+                log_warn!("Admin startup task not registered: {error}");
+                self.toast_simple(&format!("관리자 자동 실행을 켜지 못했습니다: {error}"), ToastKind::Warning);
+            }
+        }
+        self.refresh_settings();
+    }
+
     /// Restart as administrator so the file index can read the MFT.
     pub fn restart_elevated(&mut self) {
+        // The registered task starts the elevated copy without a prompt.
+        if self.admin_task_matches() && platform::admin_task::start().is_ok() {
+            log_info!("Restarting elevated through the scheduled task");
+            self.shutdown();
+            return;
+        }
         match platform::relaunch_elevated(&["--replace"]) {
             Ok(()) => {
                 log_info!("Restarting elevated for file search");
@@ -794,6 +872,7 @@ impl App {
                 }
                 Event::RequestIcons => self.request_all_icons(),
                 Event::FileSearch(notice) => self.on_file_notice(notice),
+                Event::AdminTask { executable, result } => self.finish_admin_startup(executable, result),
             }
         }
         actions
@@ -1929,6 +2008,9 @@ fn run_action(action: Action) {
                 app.set_file_search(enabled);
                 app.refresh_settings();
             });
+        }
+        Action::SetAdminStartup(enabled) => {
+            with_app(|app| app.set_admin_startup(enabled));
         }
         Action::TrayMenu => {
             let Some(owner) = with_app(|app| app.main_hwnd) else { return };

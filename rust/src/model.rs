@@ -330,6 +330,9 @@ pub struct LauncherConfig {
     pub last_update_notice: String,
     /// Instant search of every file name on the PC's NTFS drives.
     pub file_search: bool,
+    /// The EXE a "start as administrator" scheduled task was registered for;
+    /// empty when that task is off. Machine-specific: never exported.
+    pub admin_startup_exe: String,
     pub items: Vec<LauncherItem>,
 }
 
@@ -345,6 +348,7 @@ impl LauncherConfig {
             check_updates: false,
             last_update_notice: String::new(),
             file_search: true,
+            admin_startup_exe: String::new(),
             items: Vec::new(),
         }
     }
@@ -389,6 +393,7 @@ impl LauncherConfig {
                 config.check_updates = coerce_bool(object.get("check_updates"), false);
                 config.last_update_notice = optional_text(object.get("last_update_notice"));
                 config.file_search = coerce_bool(object.get("file_search"), true);
+                config.admin_startup_exe = optional_text(object.get("admin_startup_exe"));
             }
             Value::Array(items) => raw_items = items.clone(),
             _ => return Err(invalid("Configuration root must be a JSON object or array")),
@@ -441,9 +446,12 @@ impl LauncherConfig {
         });
         // Written only when switched off: a default config stays byte-identical
         // to what the Python releases write, and they ignore unknown keys.
-        if !self.file_search {
-            if let Value::Object(object) = &mut value {
+        if let Value::Object(object) = &mut value {
+            if !self.file_search {
                 object.insert("file_search".to_string(), Value::Bool(false));
+            }
+            if !self.admin_startup_exe.is_empty() {
+                object.insert("admin_startup_exe".to_string(), Value::String(self.admin_startup_exe.clone()));
             }
         }
         value
@@ -785,5 +793,17 @@ mod tests {
         assert_eq!(value["file_search"], Value::Bool(false));
         assert!(!LauncherConfig::from_value(&value, &folders()).unwrap().file_search);
         assert!(!parse(r#"{"file_search":"off","items":[]}"#).unwrap().file_search);
+    }
+
+    #[test]
+    fn admin_startup_defaults_off_and_round_trips() {
+        let config = parse(r#"{"items":[]}"#).unwrap();
+        assert!(config.admin_startup_exe.is_empty());
+        assert!(config.to_value().get("admin_startup_exe").is_none());
+        let mut on = config.clone();
+        on.admin_startup_exe = r"C:\Tools\QuickAccess.exe".to_string();
+        let value = on.to_value();
+        assert_eq!(value["admin_startup_exe"], Value::String(on.admin_startup_exe.clone()));
+        assert_eq!(LauncherConfig::from_value(&value, &folders()).unwrap(), on);
     }
 }

@@ -49,6 +49,8 @@ struct Arguments {
     updated: bool,
     /// Ask a running instance to exit and wait for it (used by the installer).
     quit: bool,
+    /// Elevated helper: `--admin-task on <user>` or `--admin-task off`.
+    admin_task: Option<(String, String)>,
     items: usize,
 }
 
@@ -66,6 +68,11 @@ fn parse_arguments() -> Arguments {
             "--replace" => parsed.replace = true,
             "--updated" => parsed.updated = true,
             "--quit" => parsed.quit = true,
+            "--admin-task" => {
+                let mode = arguments.next().unwrap_or_default();
+                let user = arguments.next().unwrap_or_default();
+                parsed.admin_task = Some((mode, user));
+            }
             "--items" => {
                 parsed.items = arguments.next().and_then(|value| value.parse().ok()).unwrap_or(20);
             }
@@ -229,11 +236,43 @@ fn run(arguments: &Arguments, started: Instant) -> Result<i32, String> {
     Ok(exit_code)
 }
 
+/// At sign-in the Run entry starts DockFind unelevated. When the user turned
+/// on "start as administrator", let Task Scheduler start the elevated copy
+/// instead (no prompt) and stop here. Any failure keeps the normal start.
+fn hand_off_to_admin_task() -> bool {
+    if filesearch::is_elevated() {
+        return false;
+    }
+    let store = ConfigStore::new(ConfigStore::default_path(), platform::default_folders());
+    let Ok(load) = store.load() else { return false };
+    let registered = &load.config.admin_startup_exe;
+    let Ok(current) = std::env::current_exe() else { return false };
+    if registered.is_empty() || pyish::normcase(registered) != pyish::normcase(&current.to_string_lossy()) {
+        return false;
+    }
+    match platform::admin_task::start() {
+        Ok(()) => {
+            log_info!("Handed startup to the elevated scheduled task");
+            true
+        }
+        Err(error) => {
+            log_warn!("Elevated startup task did not start: {error}");
+            false
+        }
+    }
+}
+
 fn main() {
     let started = Instant::now();
     let arguments = parse_arguments();
     logging::configure();
-    let _ = arguments.startup;
+    if let Some((mode, user)) = &arguments.admin_task {
+        let code = platform::admin_task::helper_main(mode, user);
+        std::process::exit(code);
+    }
+    if arguments.startup && !arguments.replace && hand_off_to_admin_task() {
+        std::process::exit(0);
+    }
     if let Some(report) = &arguments.file_search_check {
         let code = filesearch::self_check(report);
         // SAFETY: terminating this process with its own pseudo-handle.

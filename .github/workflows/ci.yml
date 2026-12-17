@@ -79,6 +79,38 @@ jobs:
           Get-Content -LiteralPath $report
           if ($process.ExitCode -ne 0) { throw "file search check exited with $($process.ExitCode)" }
 
+      - name: Check the start-as-administrator scheduled task
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          # The runner is elevated, so --admin-task registers without a prompt.
+          $exe = (Resolve-Path dist\QuickAccess.exe).Path
+          $name = "DAKSLE DockFind Elevated"
+          $on = Start-Process -FilePath $exe -ArgumentList '--admin-task', 'on', "`"$env:USERDOMAIN\$env:USERNAME`"" -PassThru
+          if (-not $on.WaitForExit(30000)) { throw "--admin-task on did not finish" }
+          if ($on.ExitCode -ne 0) { throw "--admin-task on exited with $($on.ExitCode)" }
+          $xml = [xml](schtasks /Query /TN $name /XML | Out-String)
+          $exec = $xml.Task.Actions.Exec
+          if ($exec.Command -ne $exe) { throw "task command is $($exec.Command)" }
+          if ($exec.Arguments -ne '--replace --startup') { throw "task arguments are $($exec.Arguments)" }
+          if ($xml.Task.Principals.Principal.RunLevel -ne 'HighestAvailable') { throw "task is not elevated" }
+          # Running on demand must start the app; --quit then closes it.
+          schtasks /Run /TN $name | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "schtasks /Run failed with $LASTEXITCODE" }
+          $deadline = (Get-Date).AddSeconds(20)
+          while (-not (Get-Process QuickAccess -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
+          if (-not (Get-Process QuickAccess -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe })) { throw "the task did not start DockFind" }
+          $quit = Start-Process -FilePath $exe -ArgumentList '--quit' -PassThru
+          if (-not $quit.WaitForExit(30000)) { throw "--quit did not finish" }
+          if ($quit.ExitCode -ne 0) { throw "--quit exited with $($quit.ExitCode)" }
+          $off = Start-Process -FilePath $exe -ArgumentList '--admin-task', 'off' -PassThru
+          if (-not $off.WaitForExit(30000)) { throw "--admin-task off did not finish" }
+          if ($off.ExitCode -ne 0) { throw "--admin-task off exited with $($off.ExitCode)" }
+          schtasks /Query /TN $name 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) { throw "the task is still registered" }
+          $global:LASTEXITCODE = 0
+          Write-Output "Admin startup task: ok"
+
       - name: Build the installer and test install, quit and uninstall
         shell: pwsh
         timeout-minutes: 6
