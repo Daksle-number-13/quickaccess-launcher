@@ -214,7 +214,7 @@ pub struct IconService {
 
 impl IconService {
     pub fn new(api: Arc<dyn IconApi>, on_ready: IconReady) -> Self {
-        Self::with_options(api, on_ready, 32, 4, &[0.5, 2.0], Duration::from_millis(500))
+        Self::with_options(api, on_ready, 48, 4, &[0.5, 2.0], Duration::from_millis(500))
     }
 
     pub fn with_options(

@@ -21,6 +21,14 @@ pub const fn rgb(value: u32) -> Color {
     }
 }
 
+/// A colour with partial opacity, for strokes, shadows and selection tints
+/// that sit over whatever layer is below them.
+pub const fn rgba(value: u32, alpha: f32) -> Color {
+    let mut color = rgb(value);
+    color.a = alpha;
+    color
+}
+
 /// `COLORREF` byte order for GDI-drawn native edit controls.
 pub fn colorref(color: Color) -> u32 {
     let channel = |value: f32| (value * 255.0).round() as u32;
@@ -55,6 +63,23 @@ pub struct Palette {
     pub warning_soft: Color,
     pub warning_soft_hover: Color,
     pub white: Color,
+    /// Fluent 2 layers: the card/tile fill above `bg` and its hover state.
+    pub layer: Color,
+    pub layer_hover: Color,
+    /// Hairline card and control strokes (translucent).
+    pub stroke: Color,
+    /// Soft drop shadow drawn one DIP under cards.
+    pub shadow: Color,
+    /// Fill of the selected/keyboard-focused row or tile.
+    pub select: Color,
+    /// The short yellow bar that marks the selected row or page.
+    pub select_bar: Color,
+    /// Text field fill; solid so native edit controls can match it.
+    pub input: Color,
+    /// The bottom line of an idle text field.
+    pub input_line: Color,
+    /// Background behind the matched part of a search result.
+    pub highlight: Color,
 }
 
 /// DAKSLE brand yellow.
@@ -64,7 +89,7 @@ pub const INK: u32 = 0x1A1C20;
 
 pub const LIGHT: Palette = Palette {
     dark: false,
-    bg: rgb(0xF6F6F3),
+    bg: rgb(0xF3F3F0),
     surface: rgb(0xFFFFFF),
     surface_alt: rgb(0xF2F2EE),
     surface_hover: rgb(0xEAEAE4),
@@ -86,11 +111,20 @@ pub const LIGHT: Palette = Palette {
     warning_soft: rgb(0xFFF6E5),
     warning_soft_hover: rgb(0xFFEDCC),
     white: rgb(0xFFFFFF),
+    layer: rgb(0xFFFFFF),
+    layer_hover: rgb(0xFAFAF7),
+    stroke: rgba(0x000000, 0.075),
+    shadow: rgba(0x000000, 0.05),
+    select: rgb(0xFFF4C2),
+    select_bar: rgb(0xF2B200),
+    input: rgb(0xFFFFFF),
+    input_line: rgba(0x000000, 0.32),
+    highlight: rgb(0xFFE47A),
 };
 
 pub const DARK: Palette = Palette {
     dark: true,
-    bg: rgb(0x121316),
+    bg: rgb(0x1C1D21),
     surface: rgb(INK),
     surface_alt: rgb(0x222429),
     surface_hover: rgb(0x2C2F35),
@@ -112,6 +146,15 @@ pub const DARK: Palette = Palette {
     warning_soft: rgb(0x392B16),
     warning_soft_hover: rgb(0x49371A),
     white: rgb(0xFFFFFF),
+    layer: rgb(0x2A2B30),
+    layer_hover: rgb(0x313238),
+    stroke: rgba(0xFFFFFF, 0.07),
+    shadow: rgba(0x000000, 0.30),
+    select: rgb(0x3A3520),
+    select_bar: rgb(BRAND),
+    input: rgb(0x2A2B30),
+    input_line: rgba(0xFFFFFF, 0.36),
+    highlight: rgba(BRAND, 0.32),
 };
 
 pub fn palette_for(mode: AppearanceMode) -> &'static Palette {
@@ -133,6 +176,14 @@ pub const GLYPH_LINK: &str = "\u{E71B}";
 pub const GLYPH_SETTINGS: &str = "\u{E713}";
 pub const GLYPH_SEARCH: &str = "\u{E721}";
 pub const GLYPH_DELETE: &str = "\u{E74D}";
+pub const GLYPH_EDIT: &str = "\u{E70F}";
+pub const GLYPH_UP: &str = "\u{E74A}";
+pub const GLYPH_DOWN: &str = "\u{E74B}";
+pub const GLYPH_ADD: &str = "\u{E710}";
+pub const GLYPH_STAR: &str = "\u{E734}";
+pub const GLYPH_KEYBOARD: &str = "\u{E765}";
+pub const GLYPH_PALETTE: &str = "\u{E790}";
+pub const GLYPH_INFO: &str = "\u{E946}";
 
 #[cfg(test)]
 mod tests {

@@ -69,8 +69,8 @@ const GLYPH_CLOSE: &str = "\u{E711}";
 const EN_CHANGE: u32 = 0x0300;
 const EN_SETFOCUS: u32 = 0x0100;
 const WA_INACTIVE: u32 = 0;
-const WINDOW_RADIUS: i32 = 16;
-const CARD_RADIUS: f32 = 14.0;
+const WINDOW_RADIUS: i32 = 8;
+const CARD_RADIUS: f32 = kit::SURFACE_RADIUS;
 const WHEEL_STEP: f32 = 76.0;
 const ROW_PITCH: i32 = BUTTON_HEIGHT + GAP;
 /// Uncloaking can deliver a delayed focus loss right after the panel opens.
@@ -711,6 +711,12 @@ impl Popup {
             scroll: self.file_scroll,
             viewport: self.pane_viewport(),
             content_height: self.file_content_height(),
+            terms: self
+                .file_query_text()
+                .split(crate::pyish::is_space)
+                .filter(|part| !part.is_empty())
+                .map(str::to_lowercase)
+                .collect(),
         });
         let frame = FrameState {
             layout: self.layout,
@@ -1238,6 +1244,8 @@ struct PaneFrame {
     scroll: f32,
     viewport: R,
     content_height: f32,
+    /// Lowercased query words, highlighted in result names.
+    terms: Vec<String>,
 }
 
 struct FrameState {
@@ -1260,7 +1268,7 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
     let width = frame.layout.width as f32;
     let height = frame.layout.height as f32;
     kit.begin_frame();
-    painter.clear(palette.surface);
+    painter.clear(palette.bg);
     if !frame.rounded {
         painter.stroke(R::new(0.0, 0.0, width, height), WINDOW_RADIUS as f32, 1.0, palette.border);
     }
@@ -1270,8 +1278,7 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
     let viewport = frame.viewport;
     if data.config.items.is_empty() {
         let card = R::new(viewport.x, viewport.y, viewport.w, BUTTON_HEIGHT as f32);
-        painter.fill(card, CARD_RADIUS, palette.surface_alt);
-        painter.stroke(card, CARD_RADIUS, 1.0, palette.border);
+        kit::card(painter, palette, card, CARD_RADIUS, palette.layer);
         painter.text(
             R::new(card.x, card.y + 12.0, card.w, 24.0),
             "등록된 항목이 없습니다",
@@ -1284,8 +1291,7 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
         );
     } else if frame.results.is_empty() && frame.has_query {
         let card = R::new(viewport.x, viewport.y, viewport.w, BUTTON_HEIGHT as f32);
-        painter.fill(card, CARD_RADIUS, palette.surface_alt);
-        painter.stroke(card, CARD_RADIUS, 1.0, palette.border);
+        kit::card(painter, palette, card, CARD_RADIUS, palette.layer);
         painter.text(
             R::new(card.x, card.y + 6.0, card.w, 22.0),
             "검색 결과가 없습니다",
@@ -1299,7 +1305,7 @@ fn paint_frame(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fr
             W_EMPTY_BUTTON,
             target,
             "설정에서 추가",
-            ButtonStyle::soft(palette).sized(9.0).radius(8.0),
+            ButtonStyle::primary(palette).sized(9.0),
             true,
         );
     } else {
@@ -1339,14 +1345,12 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
     let top = PADDING as f32;
     let header_height = HEADER_HEIGHT as f32;
     let divider = frame.base_width;
-    painter.fill(R::new(divider, top, 1.0, frame.layout.height as f32 - top * 2.0), 0.0, palette.border);
+    painter.fill(R::new(divider, 0.0, 1.0, frame.layout.height as f32), 0.0, palette.stroke);
 
     let close = R::new(pane.right - 32.0, top + (header_height - 32.0) / 2.0, 32.0, 32.0);
     kit.focusables.push(W_FILE_SEARCH);
     let field = R::new(pane.left, top + 5.0, (close.x - 6.0 - pane.left).max(40.0), 32.0);
-    painter.fill(field, 10.0, palette.surface_alt);
-    let focused = kit.focus == Some(W_FILE_SEARCH);
-    painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
+    let field = search_field(painter, palette, field, kit.focus == Some(W_FILE_SEARCH));
     button(
         painter,
         kit,
@@ -1354,13 +1358,13 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
         W_PANE_CLOSE,
         close,
         GLYPH_CLOSE,
-        ButtonStyle::ghost(palette).sized(12.0).radius(10.0).icon(),
+        ButtonStyle::ghost(palette).sized(12.0).icon(),
         true,
     );
 
     let viewport = pane.viewport;
     let summary_row = R::new(pane.left + 2.0, viewport.y - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
-    painter.text(summary_row, "PC 파일", TextStyle::new(10.0, true, palette.muted));
+    painter.text(summary_row.inset(4.0, 0.0), "PC 파일", TextStyle::new(10.0, true, palette.muted));
     let summary = match (&data.files.status, pane.file_total) {
         (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
         (_, 0) => String::new(),
@@ -1371,7 +1375,7 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
     };
     let mut right = TextStyle::new(9.0, false, palette.muted);
     right.align = Align::End;
-    painter.text(summary_row, &summary, right);
+    painter.text(summary_row.inset(4.0, 0.0), &summary, right);
 
     let scrolling = pane.content_height > viewport.h;
     let row_width = viewport.w - if scrolling { 16.0 } else { 0.0 };
@@ -1394,8 +1398,8 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
                 } else {
                     palette.surface_alt
                 };
-                painter.fill(rect, 10.0, fill);
-                painter.stroke(rect, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
+                painter.fill(rect, kit::CONTROL_RADIUS, fill);
+                painter.stroke(rect, kit::CONTROL_RADIUS, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.stroke });
                 let color = if notice.clickable { palette.warning } else { palette.muted };
                 painter.text(rect.inset(14.0, 0.0), &notice.text, TextStyle::new(10.0, notice.clickable, color));
             });
@@ -1417,26 +1421,37 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
             .map(|(parent, _)| if parent.ends_with(':') { format!("{parent}\\") } else { parent.to_string() })
             .unwrap_or_default();
         let folder = painter.graphics.ellipsize_middle(&folder, rect.w - 60.0, 9.0, false);
+        let key = icon_key(&hit.path, if hit.is_dir { ItemType::Folder } else { ItemType::File });
+        let icon = data.icons.get(&key).cloned();
+        let name_rect = R::new(rect.x + 44.0, rect.y + 4.0, rect.w - 52.0, 20.0);
+        let marks = match_marks(painter, &hit.name, &pane.terms, 11.0, name_rect.w);
         painter.clip(viewport, |painter| {
-            painter.fill(rect, 10.0, if hovered { palette.surface_hover } else { palette.surface_alt });
             if focused {
-                painter.stroke(rect, 10.0, 2.0, palette.focus);
+                painter.fill(rect, kit::CONTROL_RADIUS, palette.select);
+                kit::select_bar(painter, palette, rect);
+            } else if hovered {
+                painter.fill(rect, kit::CONTROL_RADIUS, palette.surface_hover);
             }
-            let tile = R::new(rect.x + 8.0, rect.y + 7.0, 30.0, 30.0);
-            painter.fill(tile, 8.0, palette.accent_soft);
-            let glyph = if hit.is_dir { GLYPH_FOLDER } else { GLYPH_FILE };
-            painter.text(tile, glyph, TextStyle::new(14.0, false, palette.accent_ink).icon());
+            for (start, width) in &marks {
+                painter.fill(R::new(name_rect.x + start - 1.0, name_rect.y + 2.0, width + 2.0, name_rect.h - 3.0), 2.0, palette.highlight);
+            }
+            if icon.is_none() {
+                let glyph = if hit.is_dir { GLYPH_FOLDER } else { GLYPH_FILE };
+                painter.text(R::new(rect.x + 10.0, rect.y + 10.0, 24.0, 24.0), glyph, TextStyle::new(15.0, false, palette.muted).icon());
+            }
+            painter.text(name_rect, &hit.name, TextStyle::new(11.0, true, palette.text));
             painter.text(
-                R::new(rect.x + 48.0, rect.y + 4.0, rect.w - 56.0, 20.0),
-                &hit.name,
-                TextStyle::new(11.0, true, palette.text),
-            );
-            painter.text(
-                R::new(rect.x + 48.0, rect.y + 23.0, rect.w - 56.0, 16.0),
+                R::new(rect.x + 44.0, rect.y + 23.0, rect.w - 52.0, 16.0),
                 &folder,
                 TextStyle::new(9.0, false, palette.muted),
             );
         });
+        if let Some(image) = &icon {
+            let target = R::new(rect.x + 10.0, rect.y + 10.0, 24.0, 24.0);
+            if viewport.encloses(target) {
+                painter.image(&key, image, target);
+            }
+        }
     }
     if scrolling {
         let track = R::new(viewport.right() - 12.0, viewport.y, 12.0, viewport.h);
@@ -1467,14 +1482,11 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
         let brand = painter.graphics.brand();
         painter.image("\0brand", &brand, R::new(left, top + 6.0, 30.0, 30.0));
         let name_width = painter.graphics.measure("DockFind", 14.0, true, 400.0, false).0.ceil();
-        let badge = R::new(field_right - 1.0 - 42.0, top + 9.0, 42.0, 24.0);
+        let count = format!("{}개", frame.results.len());
+        let count_width = painter.graphics.measure(&count, 10.0, false, 100.0, false).0.ceil() + 4.0;
+        let badge = R::new(field_right - count_width, top, count_width, header_height);
         field_right = badge.x - 8.0;
-        painter.fill(badge, 12.0, palette.accent_soft);
-        painter.text(
-            badge,
-            &format!("{}개", frame.results.len()),
-            TextStyle::new(10.0, true, palette.accent_ink).centered(),
-        );
+        painter.text(badge, &count, TextStyle::new(10.0, false, palette.muted).centered());
         let after_mark = left + 30.0 + 9.0;
         let badge_width = kit::DAKSLE_BADGE_WIDTH;
         // Keep a usable search field on the narrowest two-column panel: the
@@ -1495,9 +1507,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
         }
     }
     let field = R::new(field_left, top + 5.0, (field_right - field_left).max(40.0), 32.0);
-    painter.fill(field, 10.0, palette.surface_alt);
-    let focused = kit.focus == Some(W_SEARCH);
-    painter.stroke(field, 10.0, if focused { 2.0 } else { 1.0 }, if focused { palette.focus } else { palette.border });
+    let field = search_field(painter, palette, field, kit.focus == Some(W_SEARCH));
 
     let icon_size = if frame.compact { 14.0 } else { 15.0 };
     if let Some(toggle) = toggle {
@@ -1506,7 +1516,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
         } else {
             ButtonStyle::ghost(palette)
         };
-        button(painter, kit, palette, W_FILE_TOGGLE, toggle, GLYPH_SEARCH, style.sized(icon_size).radius(10.0).icon(), true);
+        button(painter, kit, palette, W_FILE_TOGGLE, toggle, GLYPH_SEARCH, style.sized(icon_size).icon(), true);
     }
     button(
         painter,
@@ -1515,7 +1525,7 @@ fn paint_header(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, f
         W_SETTINGS,
         settings,
         GLYPH_SETTINGS,
-        ButtonStyle::ghost(palette).sized(icon_size).radius(10.0).icon(),
+        ButtonStyle::ghost(palette).sized(icon_size).icon(),
         true,
     );
     field
@@ -1534,42 +1544,52 @@ fn paint_card(
     let status = data.statuses.get(&item.id).copied();
     let broken = status.is_some_and(PathStatus::is_broken);
     let timed_out = status == Some(PathStatus::Timeout);
-    let (normal, hover, border, status_color) = if timed_out {
-        (palette.warning_soft, palette.warning_soft_hover, palette.warning, palette.warning)
+    let (border, status_color) = if timed_out {
+        (palette.warning, palette.warning)
     } else if broken {
-        (palette.danger_soft, palette.danger_soft_hover, palette.danger, palette.danger)
+        (palette.danger, palette.danger)
     } else {
-        (palette.surface_alt, palette.surface_hover, palette.border, palette.muted)
+        (palette.border, palette.muted)
     };
-    let status_is_warning = broken || timed_out;
     let hovered = kit.hover == Some(id);
     let focused = kit.focus == Some(id);
     let key = icon_key(&item.path, item.item_type);
     let icon = data.icons.get(&key).cloned();
+    let _ = border;
 
     // The clip keeps partially scrolled cards out of the header.
-    let tile = R::new(card.x + 8.0, card.y + 17.0, 34.0, 34.0);
+    let tile = R::new(card.x + 10.0, card.y + (card.h - 30.0) / 2.0, 30.0, 30.0);
     let needs_clip = !viewport.encloses(card);
     let body = |painter: &Painter<'_>| {
-        painter.fill(card, CARD_RADIUS, if hovered { hover } else { normal });
-        painter.stroke(card, CARD_RADIUS, 1.0, if focused { palette.focus } else { border });
-        painter.fill(tile, 10.0, if broken { palette.surface } else { palette.accent_soft });
-        let name = R::new(card.x + 49.0, card.y + 11.0, card.w - 57.0, 24.0);
+        let fill = if focused {
+            palette.select
+        } else if hovered {
+            palette.layer_hover
+        } else {
+            palette.layer
+        };
+        if focused {
+            painter.fill(card, CARD_RADIUS, fill);
+            kit::select_bar(painter, palette, card);
+        } else {
+            kit::card(painter, palette, card, CARD_RADIUS, fill);
+        }
+        let name = R::new(card.x + 48.0, card.y + 11.0, card.w - 54.0, 24.0);
         painter.text(name, &item.name, TextStyle::new(11.0, true, palette.text).valign(Align::End));
-        let detail = R::new(card.x + 49.0, card.y + 36.0, card.w - 53.0, 20.0);
+        let detail = R::new(card.x + 48.0, card.y + 36.0, card.w - 52.0, 20.0);
         painter.text(
             detail,
             status_text(item, status),
             // Warning texts are longer than the type labels and must still fit.
-            TextStyle::new(if status_is_warning { 9.0 } else { 10.0 }, false, status_color).valign(Align::Start),
+            TextStyle::new(if broken || timed_out { 9.0 } else { 10.0 }, false, status_color).valign(Align::Start),
         );
-        if icon.is_none() || broken {
+        if icon.is_none() {
             let glyph = match item.item_type {
                 ItemType::Url => GLYPH_LINK,
                 ItemType::Folder => GLYPH_FOLDER,
                 ItemType::File => GLYPH_FILE,
             };
-            painter.text(tile, glyph, TextStyle::new(16.0, false, if broken { border } else { palette.accent_ink }).icon());
+            painter.text(tile, glyph, TextStyle::new(18.0, false, palette.muted).icon());
         }
     };
     if needs_clip {
@@ -1577,12 +1597,59 @@ fn paint_card(
     } else {
         body(painter);
     }
-    if let (Some(image), false) = (&icon, broken) {
-        let target = tile.inset(5.0, 5.0);
-        if viewport.encloses(target) {
-            painter.image(&key, image, target);
+    if let Some(image) = &icon {
+        if viewport.encloses(tile) {
+            painter.image(&key, image, tile);
         }
     }
+    // A missing or slow target keeps its card and gets a small status dot.
+    if (broken || timed_out) && viewport.encloses(tile.inset(-4.0, -4.0)) {
+        let dot = R::new(tile.right() - 9.0, tile.bottom() - 9.0, 13.0, 13.0);
+        painter.fill(dot.inset(-1.5, -1.5), 8.0, if focused { palette.select } else { palette.layer });
+        painter.fill(dot, 6.5, status_color);
+        let mark = if palette.dark { palette.bg } else { palette.white };
+        painter.text(dot, "!", TextStyle::new(8.0, true, mark).centered());
+    }
+}
+
+/// The frame of a search box. The magnifier button beside it opens the PC
+/// file pane, so the field itself carries no glyph.
+fn search_field(painter: &Painter<'_>, palette: &Palette, field: R, focused: bool) -> R {
+    kit::text_field(painter, palette, field, focused);
+    field
+}
+
+/// Horizontal spans (offset, width) of each query word found in `name`.
+fn match_marks(painter: &Painter<'_>, name: &str, terms: &[String], size: f32, max_width: f32) -> Vec<(f32, f32)> {
+    let lower = name.to_lowercase();
+    // Only highlight when lowercasing kept the character boundaries aligned.
+    if lower.chars().count() != name.chars().count() {
+        return Vec::new();
+    }
+    let mut marks = Vec::new();
+    for term in terms {
+        let Some(byte) = lower.find(term.as_str()) else {
+            continue;
+        };
+        let start_chars = lower[..byte].chars().count();
+        let length = term.chars().count();
+        let prefix: String = name.chars().take(start_chars).collect();
+        let matched: String = name.chars().skip(start_chars).take(length).collect();
+        let measure = |text: &str| {
+            if text.is_empty() {
+                0.0
+            } else {
+                painter.graphics.measure(text, size, true, 2000.0, false).0
+            }
+        };
+        let start = measure(&prefix);
+        if start >= max_width {
+            continue;
+        }
+        let width = measure(&format!("{prefix}{matched}")) - start;
+        marks.push((start, width.min(max_width - start)));
+    }
+    marks
 }
 
 fn popup_message(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {

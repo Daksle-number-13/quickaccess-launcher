@@ -11,14 +11,20 @@ use windows::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL, FILE_FLAGS_AND_ATTRIBUTES,
 };
 use windows::Win32::UI::Shell::{
-    SHGetFileInfoW, SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
+    SHGetFileInfoW, SHGetImageList, SHFILEINFOW, SHGFI_FLAGS, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_SYSICONINDEX,
+    SHGFI_USEFILEATTRIBUTES, SHIL_EXTRALARGE,
 };
-use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL};
+use windows::Win32::UI::Controls::{IImageList, ILD_TRANSPARENT};
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL, HICON};
 
 use crate::icons::{has_visible_alpha, premultiply, recover_legacy_alpha, IconApi, IconImage};
 use crate::pyish::{extension, strip, wide};
 
 pub struct NativeIconApi;
+
+/// Shell icon sizes: `SHGFI_LARGEICON` gives 32 px; above that the system
+/// "extra large" image list gives 48 px, which stays sharp on 125–200 % DPI.
+const LARGE: u32 = 32;
 
 fn extract(
     path: &str,
@@ -27,10 +33,14 @@ fn extract(
     flags: SHGFI_FLAGS,
 ) -> Option<IconImage> {
     let wide_path = wide(path);
+    if size > LARGE {
+        if let Some(image) = extract_extra_large(&wide_path, size, attributes, flags) {
+            return Some(image);
+        }
+    }
     let mut info = SHFILEINFOW::default();
-    // SAFETY: the path is NUL-terminated and `info` is the declared size. All
-    // GDI objects created below are released before returning, and the pixel
-    // pointer is only read while its DIB section is alive.
+    // SAFETY: the path is NUL-terminated and `info` is the declared size; the
+    // returned icon is destroyed after rendering.
     unsafe {
         let result = SHGetFileInfoW(
             PCWSTR(wide_path.as_ptr()),
@@ -42,7 +52,61 @@ fn extract(
         if result == 0 || info.hIcon.is_invalid() {
             return None;
         }
+        let image = render(info.hIcon, LARGE);
+        let _ = DestroyIcon(info.hIcon);
+        image
+    }
+}
 
+/// The 48-px icon from the system image list. Types that only ship a 32-px
+/// icon come back drawn in the top-left corner of a 48-px canvas; those
+/// return `None` so the caller falls back to the 32-px icon.
+fn extract_extra_large(
+    wide_path: &[u16],
+    size: u32,
+    attributes: FILE_FLAGS_AND_ATTRIBUTES,
+    flags: SHGFI_FLAGS,
+) -> Option<IconImage> {
+    let mut info = SHFILEINFOW::default();
+    // SAFETY: as in `extract`; the icon from the image list is a copy that is
+    // destroyed after rendering.
+    unsafe {
+        let result = SHGetFileInfoW(
+            PCWSTR(wide_path.as_ptr()),
+            attributes,
+            Some(&mut info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_SYSICONINDEX | flags,
+        );
+        if result == 0 {
+            return None;
+        }
+        let list: IImageList = SHGetImageList(SHIL_EXTRALARGE as i32).ok()?;
+        let icon = list.GetIcon(info.iIcon, ILD_TRANSPARENT.0).ok()?;
+        if icon.is_invalid() {
+            return None;
+        }
+        let image = render(icon, size);
+        let _ = DestroyIcon(icon);
+        image.filter(|image| !only_top_left(image, LARGE))
+    }
+}
+
+/// Whether every visible pixel lies inside the top-left `edge`×`edge` square.
+fn only_top_left(image: &IconImage, edge: u32) -> bool {
+    let width = image.width as usize;
+    image.bgra.chunks_exact(4).enumerate().all(|(index, pixel)| {
+        let (x, y) = (index % width, index / width);
+        pixel[3] == 0 || (x < edge as usize && y < edge as usize)
+    })
+}
+
+/// Draw an icon into a 32-bpp DIB and read back premultiplied BGRA.
+///
+/// # Safety
+/// `icon` must be a live icon handle.
+unsafe fn render(icon: HICON, size: u32) -> Option<IconImage> {
+    unsafe {
         let memory_dc = CreateCompatibleDC(None);
         let mut image = None;
         if !memory_dc.is_invalid() {
@@ -70,7 +134,7 @@ fn extract(
                             memory_dc,
                             0,
                             0,
-                            info.hIcon,
+                            icon,
                             size as i32,
                             size as i32,
                             0,
@@ -102,7 +166,6 @@ fn extract(
             }
             let _ = DeleteDC(memory_dc);
         }
-        let _ = DestroyIcon(info.hIcon);
         image
     }
 }
@@ -146,5 +209,9 @@ mod tests {
         assert!(api.extract_generic(r"C:\a.txt", 32, false).is_some());
         let windir = std::env::var("WINDIR").unwrap();
         assert!(api.extract(&format!(r"{windir}\explorer.exe"), 32).is_some());
+        // Larger requests use the 48-px system image list when it has art.
+        let large = api.extract_generic("x", 48, true).expect("large folder icon");
+        assert!(has_visible_alpha(&large));
+        assert!(large.width == 48 || large.width == 32);
     }
 }

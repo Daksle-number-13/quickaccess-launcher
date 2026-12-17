@@ -126,7 +126,7 @@ impl ButtonStyle {
             hover: palette.accent_hover,
             text: palette.on_accent,
             border: None,
-            radius: 9.0,
+            radius: CONTROL_RADIUS,
             size: 11.0,
             bold: true,
             icon: false,
@@ -144,10 +144,10 @@ impl ButtonStyle {
 
     pub fn outline(palette: &Palette) -> Self {
         Self {
-            fill: Some(palette.surface_alt),
-            hover: palette.surface_hover,
+            fill: Some(palette.layer),
+            hover: palette.layer_hover,
             text: palette.text,
-            border: Some(palette.border),
+            border: Some(palette.stroke),
             ..Self::primary(palette)
         }
     }
@@ -184,6 +184,38 @@ impl ButtonStyle {
         self.icon = true;
         self
     }
+}
+
+/// Fluent 2 corner radii: controls (buttons, fields, rows) and surfaces (cards).
+pub const CONTROL_RADIUS: f32 = 4.0;
+pub const SURFACE_RADIUS: f32 = 8.0;
+
+/// A Fluent layer card: soft shadow, layer fill and hairline stroke.
+pub fn card(painter: &Painter<'_>, palette: &Palette, rect: R, radius: f32, fill: D2D1_COLOR_F) {
+    painter.fill(R::new(rect.x, rect.y + 1.0, rect.w, rect.h), radius, palette.shadow);
+    painter.fill(rect, radius, fill);
+    painter.stroke(rect, radius, 1.0, palette.stroke);
+}
+
+/// The short vertical brand bar that marks a selected row, tile or page.
+pub fn select_bar(painter: &Painter<'_>, palette: &Palette, rect: R) {
+    let height = (rect.h * 0.4).clamp(12.0, 18.0);
+    painter.fill(R::new(rect.x, rect.y + (rect.h - height) / 2.0, 3.0, height), 1.5, palette.select_bar);
+}
+
+/// A Fluent text field frame: input fill, hairline stroke, and a bottom
+/// line that becomes a 2-DIP brand underline while focused.
+pub fn text_field(painter: &Painter<'_>, palette: &Palette, rect: R, focused: bool) {
+    painter.fill(rect, CONTROL_RADIUS, palette.input);
+    painter.stroke(rect, CONTROL_RADIUS, 1.0, palette.stroke);
+    painter.clip(R::new(rect.x, rect.bottom() - 2.0, rect.w, 2.0), |painter| {
+        if focused {
+            painter.fill(rect, CONTROL_RADIUS, palette.select_bar);
+            painter.fill(R::new(rect.x, rect.y, rect.w, rect.h - 2.0), CONTROL_RADIUS, palette.input);
+        } else {
+            painter.fill(R::new(rect.x + 1.0, rect.bottom() - 1.0, rect.w - 2.0, 1.0), 0.0, palette.input_line);
+        }
+    });
 }
 
 pub fn button(
@@ -225,20 +257,22 @@ pub fn button(
 pub fn switch(painter: &Painter<'_>, kit: &mut Kit, palette: &Palette, id: Wid, rect: R, on: bool) {
     kit.hit(rect, id);
     kit.focusables.push(id);
-    let track = R::new(rect.x, rect.y + (rect.h - 22.0) / 2.0, 46.0, 22.0);
+    let track = R::new(rect.x, rect.y + (rect.h - 20.0) / 2.0, 40.0, 20.0);
     let hovered = kit.hover == Some(id);
-    let color = match (on, hovered) {
-        (true, true) => palette.accent_hover,
-        (true, false) => palette.accent,
-        (false, true) => palette.muted,
-        (false, false) => palette.border,
-    };
-    painter.fill(track, 11.0, color);
-    let knob_x = if on { track.right() - 19.0 } else { track.x + 3.0 };
-    let knob = if on { palette.on_accent } else { palette.white };
-    painter.fill(R::new(knob_x, track.y + 3.0, 16.0, 16.0), 8.0, knob);
+    if on {
+        painter.fill(track, 10.0, if hovered { palette.accent_hover } else { palette.accent });
+        let knob = if hovered { 14.0 } else { 12.0 };
+        painter.fill(R::new(track.right() - 4.0 - knob, track.y + (20.0 - knob) / 2.0, knob, knob), knob / 2.0, palette.on_accent);
+    } else {
+        if hovered {
+            painter.fill(track, 10.0, palette.surface_hover);
+        }
+        painter.stroke(track, 10.0, 1.0, palette.muted);
+        let knob = if hovered { 14.0 } else { 12.0 };
+        painter.fill(R::new(track.x + 4.0, track.y + (20.0 - knob) / 2.0, knob, knob), knob / 2.0, palette.muted);
+    }
     if kit.focus == Some(id) {
-        painter.stroke(track.inset(-2.0, -2.0), 13.0, 2.0, palette.focus);
+        painter.stroke(track.inset(-3.0, -3.0), 13.0, 2.0, palette.focus);
     }
 }
 
@@ -252,7 +286,8 @@ pub fn segmented(
     labels: &[&str],
     selected: usize,
 ) {
-    painter.fill(rect, 9.0, palette.surface_alt);
+    painter.fill(rect, CONTROL_RADIUS + 2.0, palette.surface_alt);
+    painter.stroke(rect, CONTROL_RADIUS + 2.0, 1.0, palette.stroke);
     let width = rect.w / labels.len() as f32;
     for (index, label) in labels.iter().enumerate() {
         let id = base + index as Wid;
@@ -262,12 +297,12 @@ pub fn segmented(
         let active = index == selected;
         let hovered = kit.hover == Some(id);
         if active {
-            painter.fill(cell, 7.0, if hovered { palette.accent_hover } else { palette.accent });
+            painter.fill(cell, CONTROL_RADIUS, if hovered { palette.accent_hover } else { palette.accent });
         } else if hovered {
-            painter.fill(cell, 7.0, palette.surface_hover);
+            painter.fill(cell, CONTROL_RADIUS, palette.surface_hover);
         }
         if kit.focus == Some(id) {
-            painter.stroke(cell, 7.0, 2.0, palette.focus);
+            painter.stroke(cell, CONTROL_RADIUS, 2.0, palette.focus);
         }
         let color = if active { palette.on_accent } else { palette.text };
         painter.text(cell, label, TextStyle::new(11.0, true, color).centered());
@@ -287,15 +322,14 @@ pub fn scrollbar(
     let thumb_h = (track.h * track.h / content).max(24.0).min(track.h);
     let range = (content - track.h).max(1.0);
     let thumb_y = track.y + (track.h - thumb_h) * (scroll / range).clamp(0.0, 1.0);
-    let thumb = R::new(track.x + 3.0, thumb_y, track.w - 6.0, thumb_h);
     kit.hit(track, id);
-    let color = if kit.hover == Some(id) || kit.pressed == Some(id) {
-        palette.muted
-    } else {
-        palette.border
-    };
-    painter.fill(thumb, (track.w - 6.0) / 2.0, color);
-    thumb
+    let active = kit.hover == Some(id) || kit.pressed == Some(id);
+    // Fluent scrollbars: a hairline at rest that widens under the pointer.
+    let width = if active { 6.0 } else { 3.0 };
+    let thumb = R::new(track.right() - 3.0 - width, thumb_y, width, thumb_h);
+    let color = if active { palette.muted } else { palette.border };
+    painter.fill(thumb, width / 2.0, color);
+    R::new(track.x, thumb_y, track.w, thumb_h)
 }
 
 /// The scroll offset that centers the pointer's thumb position while dragging.
@@ -317,7 +351,7 @@ thread_local! {
 /// Choose the colors native edit controls paint with. Stored outside the app
 /// state because `WM_CTLCOLOREDIT` can arrive while that state is borrowed.
 pub fn set_edit_palette(palette: &Palette) {
-    let background = crate::ui::theme::colorref(palette.surface_alt);
+    let background = crate::ui::theme::colorref(palette.input);
     let text = crate::ui::theme::colorref(palette.text);
     let brush = EDIT_BRUSHES.with(|brushes| {
         *brushes.borrow_mut().entry(background).or_insert_with(|| {
