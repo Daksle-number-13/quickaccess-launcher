@@ -153,6 +153,12 @@ jobs:
           $process = Start-Process -FilePath dist\QuickAccess.exe -ArgumentList '--capture', "`"$($captures.FullName)`"" -PassThru -Wait
           if ($process.ExitCode -ne 0) { throw "capture exited with $($process.ExitCode)" }
           Get-ChildItem captures
+          # TEMP: dump captures for the manual (reverted in the next commit)
+          Compress-Archive -Path captures\settings-appearance-*.png,captures\settings-shortcuts-*.png -DestinationPath manual-caps.zip -Force
+          $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes((Resolve-Path manual-caps.zip)))
+          Write-Output "MANUALCAPS_BEGIN"
+          for ($i = 0; $i -lt $b64.Length; $i += 4000) { Write-Output ("MC:" + $b64.Substring($i, [Math]::Min(4000, $b64.Length - $i))) }
+          Write-Output "MANUALCAPS_END"
 
       - name: Upload screen captures
         uses: actions/upload-artifact@v4
