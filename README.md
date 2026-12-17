@@ -140,6 +140,8 @@ Windows Shell/GDI API를 직접 사용합니다. 자동 테스트는 캐싱·중
 | `popup-files-light.png` | `dockfind-popup-files-light.png` |
 | `popup-files-admin-light.png` | `dockfind-popup-files-admin-light.png` |
 | `settings-appearance-light.png` | `dockfind-settings-appearance-light.png` |
+| `popup-mabinogi-light.png`, `popup-mabinogi-dark.png` | `dockfind-popup-mabinogi-light.png`, `dockfind-popup-mabinogi-dark.png` |
+| `settings-appearance-mabinogi-light.png` | `dockfind-settings-appearance-mabinogi-light.png` |
 | `popup-files-dark.png` | `dockfind-popup-files-dark.png` |
 
 ```powershell

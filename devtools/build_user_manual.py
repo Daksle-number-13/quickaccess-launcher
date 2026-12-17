@@ -189,7 +189,8 @@ def screenshot_pair(left: tuple[str, str], right: tuple[str, str], height: float
         path = SHOTS / name
         with PILImage.open(path) as image:
             width, tall = image.size
-        shown = Image(str(path), width=width * height / tall, height=height)
+        ratio = min(height / tall, (CONTENT_WIDTH / 2 - 4 * mm) / width)
+        shown = Image(str(path), width=width * ratio, height=tall * ratio)
         cells.append([shown, Paragraph(caption, CAPTION)])
     table = Table([cells], colWidths=[CONTENT_WIDTH / 2] * 2, hAlign="CENTER")
     table.setStyle(TableStyle([("ALIGN", (0, 0), (-1, -1), "CENTER"), ("VALIGN", (0, 0), (-1, -1), "TOP")]))
