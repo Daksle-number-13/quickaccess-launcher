@@ -1,6 +1,6 @@
 ﻿; DAKSLE DockFind 설치 프로그램 (NSIS 3)
 ; 빌드(저장소 루트에서):
-;   makensis /DVERSION=3.3.0 /DEXE=dist\QuickAccess.exe /DOUTDIR=dist installer\setup.nsi
+;   makensis /DVERSION=3.4.0 /DEXE=dist\QuickAccess.exe /DOUTDIR=dist installer\setup.nsi
 ; 현재 사용자용으로 설치하므로 관리자 권한이 필요 없습니다. 기존 설정
 ; (%APPDATA%\QuickAccess)과 자동 실행 값(QuickAccessLauncher)은 그대로 쓰입니다.
 Unicode true

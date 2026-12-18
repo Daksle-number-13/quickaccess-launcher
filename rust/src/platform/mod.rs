@@ -3,6 +3,7 @@
 pub mod admin_task;
 pub mod dialogs;
 pub mod explorer;
+pub mod file_transfer;
 pub mod http;
 pub mod native_icons;
 pub mod registry;
