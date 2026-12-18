@@ -42,7 +42,7 @@ use crate::startup_rules::{RegistrationState, RegistrationStatus};
 use crate::storage::{ConfigStore, LoadResult};
 use crate::ui::dialog::{ask_display_name, ask_text};
 use crate::ui::kit::guard_panic;
-use crate::ui::popup::{run_copy_path_menu, FileView, Popup, ViewData};
+use crate::ui::popup::{run_copy_path_menu, FileView, MenuChoice, Popup, ViewData};
 use crate::ui::settings::{Settings, Tone};
 use crate::ui::theme::{palette_for, Palette};
 use crate::ui::toast::{Toast, ToastAction, ToastKind};
@@ -80,7 +80,11 @@ pub enum Action {
     OpenSettings,
     ActivateItem(String),
     RelocateItem(String),
-    CopyPathMenu { name: String, path: String },
+    CopyPathMenu { name: String, path: String, file: bool },
+    /// Drag a file or folder out of the popup into another app.
+    DragFile(String),
+    /// Put a file or folder on the clipboard to paste as an attachment.
+    CopyFile(String),
     AddFolder,
     AddFile,
     AddLink,
@@ -1710,6 +1714,15 @@ fn edit_item(item_id: &str) {
     }
 }
 
+/// Copy a file or folder to the clipboard as Explorer's Ctrl+C does.
+fn copy_file(path: &str) {
+    let result = crate::platform::file_transfer::copy_file(path);
+    with_app(|app| match result {
+        Ok(()) => app.toast_simple("파일을 복사했습니다. 메일이나 메신저에서 Ctrl+V로 붙여 넣으세요.", ToastKind::Success),
+        Err(error) => app.toast_simple(&format!("파일을 복사하지 못했습니다: {error}"), ToastKind::Error),
+    });
+}
+
 fn relocate_item(item_id: &str) {
     let Some(item) = with_app(|app| app.config.get_item(item_id).cloned()).flatten() else {
         return;
@@ -1905,14 +1918,44 @@ fn run_action(action: Action) {
             with_app(|app| app.activate_item(&id));
         }
         Action::RelocateItem(id) => relocate_item(&id),
-        Action::CopyPathMenu { name, path } => {
+        Action::CopyPathMenu { name, path, file } => {
             let owner = with_app(|app| {
                 app.popup.suppress_deactivate = true;
                 app.popup.hwnd
             });
             if let Some(owner) = owner {
-                run_copy_path_menu(owner, &name, &path);
+                let choice = run_copy_path_menu(owner, &name, file);
                 with_app(|app| app.popup.suppress_deactivate = false);
+                match choice {
+                    Some(MenuChoice::CopyPath) => {
+                        let _ = crate::platform::copy_to_clipboard(owner, &path);
+                    }
+                    Some(MenuChoice::CopyFile) => copy_file(&path),
+                    None => {}
+                }
+            }
+        }
+        Action::CopyFile(path) => copy_file(&path),
+        Action::DragFile(path) => {
+            let owner = with_app(|app| {
+                app.popup.suppress_deactivate = true;
+                app.popup.hwnd
+            });
+            if let Some(owner) = owner {
+                // SAFETY: the drag loop owns the pointer from here on.
+                unsafe {
+                    let _ = windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture();
+                }
+                let result = crate::platform::file_transfer::drag_file(owner, &path);
+                with_app(|app| {
+                    app.popup.suppress_deactivate = false;
+                    match result {
+                        // Dropped somewhere: done with the popup, as after opening.
+                        Ok(true) => app.popup.hide(false),
+                        Ok(false) => {}
+                        Err(error) => app.toast_simple(&format!("끌어서 놓기를 시작하지 못했습니다: {error}"), ToastKind::Error),
+                    }
+                });
             }
         }
         Action::AddFolder => {

@@ -17,7 +17,7 @@ use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::Ime::{ImmGetCompositionStringW, ImmGetContext, ImmReleaseContext, GCS_COMPSTR};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_CONTROL, VK_DOWN, VK_END, VK_ESCAPE, VK_F,
+    GetKeyState, ReleaseCapture, SetCapture, SetFocus, VK_C, VK_CONTROL, VK_LBUTTON, VK_DOWN, VK_END, VK_ESCAPE, VK_F,
     VK_HOME, VK_LEFT, VK_NEXT, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -75,6 +75,8 @@ const WHEEL_STEP: f32 = 76.0;
 const ROW_PITCH: i32 = BUTTON_HEIGHT + GAP;
 /// Uncloaking can deliver a delayed focus loss right after the panel opens.
 pub const FOCUS_ARMING_MS: u32 = 240;
+/// Pointer travel (DIPs) that turns a press on a card or row into a drag.
+const DRAG_THRESHOLD: f32 = 5.0;
 
 /// The state a window needs to draw, borrowed from the application.
 pub struct ViewData<'a> {
@@ -220,6 +222,10 @@ pub struct Popup {
     work_area: Rect,
     /// Set while a context menu runs, which must not count as losing focus.
     pub suppress_deactivate: bool,
+    /// Where a press on a card or file row started; moving past the drag
+    /// threshold with the button held turns it into a file drag.
+    drag_origin: Option<(f32, f32, Wid)>,
+    pending_drag: Option<Wid>,
     pub show_generation: u64,
     shown_at: std::time::Instant,
 }
@@ -328,6 +334,8 @@ impl Popup {
                 anchor: Point { x: 0, y: 0 },
                 work_area: Rect { left: 0, top: 0, right: 1280, bottom: 720 },
                 suppress_deactivate: false,
+                drag_origin: None,
+                pending_drag: None,
                 show_generation: 0,
                 shown_at: std::time::Instant::now(),
             })
@@ -819,9 +827,46 @@ impl Popup {
             self.invalidate();
             return;
         }
+        if let Some((origin_x, origin_y, id)) = self.drag_origin {
+            // SAFETY: GetKeyState only reads this thread's input state.
+            let held = unsafe { GetKeyState(VK_LBUTTON.0.into()) < 0 };
+            if !held {
+                self.drag_origin = None;
+            } else if (x - origin_x).abs() > DRAG_THRESHOLD || (y - origin_y).abs() > DRAG_THRESHOLD {
+                self.drag_origin = None;
+                self.pending_drag = Some(id);
+            }
+        }
         if self.kit.mouse_move(self.hwnd, x, y) {
             self.invalidate();
         }
+    }
+
+    /// The file drag that the last pointer move started, if any.
+    pub fn take_drag(&mut self, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Vec<Action> {
+        let Some(id) = self.pending_drag.take() else {
+            return Vec::new();
+        };
+        // The release lands in the drop target, so this press never clicks.
+        self.kit.pressed = None;
+        self.transfer_path(id, config, statuses)
+            .map(Action::DragFile)
+            .into_iter()
+            .collect()
+    }
+
+    /// The file or folder a card or PC file row stands for, when it can be
+    /// handed to another app (web links and missing targets cannot).
+    fn transfer_path(&self, id: Wid, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Option<String> {
+        if id >= W_FILE {
+            return self.files.get((id - W_FILE) as usize).map(|hit| hit.path.clone());
+        }
+        if id < W_CARD {
+            return None;
+        }
+        let item = config.items.get(*self.results.get((id - W_CARD) as usize)?)?;
+        let broken = statuses.get(&item.id).copied().is_some_and(PathStatus::is_broken);
+        (item.item_type != ItemType::Url && !broken).then(|| item.path.clone())
     }
 
     pub fn mouse_leave(&mut self) {
@@ -836,7 +881,12 @@ impl Popup {
 
     pub fn mouse_down(&mut self, lparam: LPARAM) {
         let (x, y) = pointer(lparam, self.scale());
+        self.drag_origin = None;
         match self.kit.mouse_down(x, y) {
+            Some(id) if id >= W_CARD => {
+                self.drag_origin = Some((x, y, id));
+                return;
+            }
             Some(W_SCROLL) => {
                 self.dragging_scroll = true;
                 self.scroll = scroll_from_pointer(y, self.scroll_track(), self.content_height());
@@ -855,6 +905,7 @@ impl Popup {
     }
 
     pub fn mouse_up(&mut self, lparam: LPARAM, config: &LauncherConfig, statuses: &HashMap<String, PathStatus>) -> Vec<Action> {
+        self.drag_origin = None;
         if self.dragging_scroll || self.dragging_file_scroll {
             self.dragging_scroll = false;
             self.dragging_file_scroll = false;
@@ -885,14 +936,18 @@ impl Popup {
             Some(id) if id >= W_FILE => self
                 .files
                 .get((id - W_FILE) as usize)
-                .map(|hit| Action::CopyPathMenu { name: hit.name.clone(), path: hit.path.clone() })
+                .map(|hit| Action::CopyPathMenu { name: hit.name.clone(), path: hit.path.clone(), file: true })
                 .into_iter()
                 .collect(),
             Some(id) if id >= W_CARD => self
                 .results
                 .get((id - W_CARD) as usize)
                 .and_then(|index| config.items.get(*index))
-                .map(|item| Action::CopyPathMenu { name: item.name.clone(), path: item.path.clone() })
+                .map(|item| Action::CopyPathMenu {
+                    name: item.name.clone(),
+                    path: item.path.clone(),
+                    file: item.item_type != ItemType::Url,
+                })
                 .into_iter()
                 .collect(),
             _ => Vec::new(),
@@ -1128,6 +1183,10 @@ impl Popup {
             self.escape();
         } else if vk == VK_F.0 && control {
             self.focus_search();
+        } else if vk == VK_C.0 && control {
+            if let Some(path) = self.kit.focus.and_then(|id| self.transfer_path(id, config, statuses)) {
+                return vec![Action::CopyFile(path)];
+            }
         } else if vk == VK_TAB.0 {
             if let Some(next) = self.kit.next_focus(shift) {
                 self.focus_widget(next);
@@ -1662,7 +1721,10 @@ fn popup_message(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LR
             with_app(|app| app.paint_popup());
         }),
         WM_MOUSEMOVE => {
-            with_app(|app| app.popup.mouse_move(lparam));
+            dispatch(|app| {
+                app.popup.mouse_move(lparam);
+                app.popup.take_drag(&app.config, &app.statuses)
+            });
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
@@ -1819,25 +1881,34 @@ unsafe extern "system" fn file_edit_proc(
     })
 }
 
-/// Show the single-item "copy path" menu at the cursor.
-pub fn run_copy_path_menu(owner: HWND, name: &str, path: &str) {
+/// What the right-click menu on a card or file row chose.
+pub enum MenuChoice {
+    CopyPath,
+    CopyFile,
+}
+
+/// Show the right-click menu at the cursor: copy the file itself (to paste
+/// as an attachment) when it is a file or folder, and copy its path.
+pub fn run_copy_path_menu(owner: HWND, name: &str, file: bool) -> Option<MenuChoice> {
     use windows::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, DestroyMenu, TrackPopupMenu, MF_STRING, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     };
+    let copy_file = wide("파일 복사 (Ctrl+V로 첨부)");
     let label = wide(&format!("'{}' 경로 복사", crate::pyish::ellipsize(name, 18)));
-    let Some(cursor) = crate::platform::cursor_position() else {
-        return;
-    };
-    // SAFETY: the label outlives the calls and the menu is destroyed below.
+    let cursor = crate::platform::cursor_position()?;
+    // SAFETY: the labels outlive the calls and the menu is destroyed below.
     unsafe {
-        let Ok(menu) = CreatePopupMenu() else {
-            return;
-        };
+        let menu = CreatePopupMenu().ok()?;
+        if file {
+            let _ = AppendMenuW(menu, MF_STRING, 2, PCWSTR(copy_file.as_ptr()));
+        }
         let _ = AppendMenuW(menu, MF_STRING, 1, PCWSTR(label.as_ptr()));
         let command = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, cursor.x, cursor.y, None, owner, None);
         let _ = DestroyMenu(menu);
-        if command.0 == 1 {
-            let _ = crate::platform::copy_to_clipboard(owner, path);
+        match command.0 {
+            1 => Some(MenuChoice::CopyPath),
+            2 => Some(MenuChoice::CopyFile),
+            _ => None,
         }
     }
 }
