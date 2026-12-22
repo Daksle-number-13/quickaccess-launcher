@@ -107,11 +107,15 @@ pub struct Collector {
     pub total: usize,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Hit {
     pub name: String,
     pub path: String,
     pub is_dir: bool,
+    /// Last write time as a FILETIME (100 ns since 1601, UTC), when read.
+    pub modified: Option<u64>,
+    /// Size in bytes; files only, when read.
+    pub size: Option<u64>,
 }
 
 impl Collector {
@@ -317,7 +321,12 @@ impl VolumeIndex {
             path.push('\\');
             path.push_str(part);
         }
-        Some(Hit { name: self.name_of(&entry).to_string(), path, is_dir: entry.flags & DIRECTORY != 0 })
+        Some(Hit {
+            name: self.name_of(&entry).to_string(),
+            path,
+            is_dir: entry.flags & DIRECTORY != 0,
+            ..Default::default()
+        })
     }
 }
 

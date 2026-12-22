@@ -114,6 +114,8 @@ pub enum Action {
     CheckUpdateNow,
     /// Open or close the PC file pane beside the launcher grid.
     ToggleFilePane,
+    /// A column header of the PC file list was clicked.
+    SortFiles(crate::filesearch::SortKey),
     /// The pane's search text changed while the app was borrowed.
     FileQueryChanged,
 }
@@ -577,6 +579,14 @@ impl App {
         self.send_file_query();
     }
 
+    /// Reorder the PC file list by a column (click again to reverse, a third
+    /// time for best match first).
+    fn sort_files(&mut self, key: crate::filesearch::SortKey) {
+        self.popup.file_sort = self.popup.file_sort.clicked(key);
+        self.popup.invalidate();
+        self.request_file_results();
+    }
+
     /// Same query, longer list: every match stays reachable by scrolling.
     fn request_more_files(&mut self) {
         if !self.popup.pane_open || !self.popup.has_file_query() {
@@ -598,7 +608,8 @@ impl App {
         self.file_query_generation += 1;
         self.popup.file_generation = self.file_query_generation;
         let query = self.popup.file_query_text();
-        self.file_search.query(self.file_query_generation, &query, self.file_limit);
+        let sort = self.popup.file_sort;
+        self.file_search.query(self.file_query_generation, &query, self.file_limit, sort, self.file_extending);
     }
 
     fn on_file_notice(&mut self, notice: Notice) {
@@ -607,7 +618,7 @@ impl App {
                 if results.generation == self.popup.file_generation && self.popup.pane_open {
                     let extended = std::mem::take(&mut self.file_extending);
                     self.request_hit_icons(&results.hits);
-                    self.popup.set_files(results.hits, results.total, extended);
+                    self.popup.set_files(results.hits, results.total, results.reachable, extended);
                     self.with_popup_view(|popup, data, _| popup.paint(data));
                 }
             }
@@ -2098,6 +2109,9 @@ fn run_action(action: Action) {
                 });
             }
         }
+        Action::SortFiles(key) => {
+            with_app(|app| app.sort_files(key));
+        }
         Action::ToggleFilePane => {
             with_app(App::toggle_file_pane);
         }
@@ -2227,10 +2241,17 @@ pub mod dev {
             ];
             let hits: Vec<crate::filesearch::Hit> = samples
                 .iter()
-                .map(|(name, path, is_dir)| crate::filesearch::Hit { name: name.to_string(), path: path.clone(), is_dir: *is_dir })
+                .map(|(name, path, is_dir)| crate::filesearch::Hit {
+                    name: name.to_string(),
+                    path: path.clone(),
+                    is_dir: *is_dir,
+                    modified: Some(134_100_000_000_000_000 - (name.len() as u64) * 7_200_000_000_000),
+                    size: (!*is_dir).then(|| (name.len() as u64) * 48_731),
+                })
                 .collect();
             for (status, name) in [
                 (FileStatus::Ready { files: 1_284_311 }, "files"),
+                (FileStatus::Ready { files: 1_284_311 }, "files-sorted"),
                 (FileStatus::NeedsAdmin, "files-admin"),
             ] {
                 with_app(App::open_panel);
@@ -2241,8 +2262,15 @@ pub mod dev {
                     crate::ui::kit::set_edit_text(app.popup.file_edit, "보고서");
                     app.on_file_query_changed();
                     if matches!(status, FileStatus::Ready { .. }) {
-                        app.request_hit_icons(&hits);
-                        app.popup.set_files(hits.clone(), hits.len(), false);
+                        let mut shown = hits.clone();
+                        app.popup.file_sort = if name == "files-sorted" {
+                            crate::filesearch::Sort::default().clicked(crate::filesearch::SortKey::Modified)
+                        } else {
+                            crate::filesearch::Sort::default()
+                        };
+                        crate::filesearch::sort_hits(&mut shown, app.popup.file_sort);
+                        app.request_hit_icons(&shown);
+                        app.popup.set_files(shown, hits.len(), hits.len(), false);
                     }
                     app.with_popup_view(|popup, data, _| popup.paint(data));
                 });
@@ -2250,7 +2278,10 @@ pub mod dev {
                 capture::save_window(popup, &directory.join(format!("popup-{name}-{suffix}.png")))?;
                 with_app(|app| app.popup.hide(true));
             }
-            with_app(|app| app.file_view.status = FileStatus::Ready { files: 1_284_311 });
+            with_app(|app| {
+                app.file_view.status = FileStatus::Ready { files: 1_284_311 };
+                app.popup.file_sort = crate::filesearch::Sort::default();
+            });
 
             for (page, name) in [
                 (Page::Items, "items"),

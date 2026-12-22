@@ -18,6 +18,10 @@ use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVAT
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 pub use index::Hit;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
+use windows::Win32::Storage::FileSystem::{GetFileAttributesExW, GetFileExInfoStandard, WIN32_FILE_ATTRIBUTE_DATA};
+use windows::Win32::System::Time::{FileTimeToSystemTime, SystemTimeToTzSpecificLocalTime};
 use index::{search_all, Query, VolumeIndex};
 use ntfs::{OpenError, ReadError, Volume};
 
@@ -43,8 +47,48 @@ pub enum Status {
 pub struct Results {
     pub generation: u64,
     pub hits: Vec<Hit>,
+    /// Every match of the query.
     pub total: usize,
+    /// How many of them scrolling can reach (a sorted list is capped).
+    pub reachable: usize,
 }
+
+/// The column the PC file list is ordered by, as in Explorer's details view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SortKey {
+    /// Best name match first (exact, prefix, then anywhere).
+    #[default]
+    Relevance,
+    Name,
+    Folder,
+    Modified,
+    Size,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sort {
+    pub key: SortKey,
+    pub descending: bool,
+}
+
+impl Sort {
+    /// A click on a column header: first its natural direction (A→Z, newest
+    /// or largest first), then reversed, then back to relevance.
+    pub fn clicked(self, key: SortKey) -> Sort {
+        let natural = matches!(key, SortKey::Modified | SortKey::Size);
+        if key == SortKey::Relevance || self.key != key {
+            Sort { key, descending: natural }
+        } else if self.descending == natural {
+            Sort { key, descending: !natural }
+        } else {
+            Sort::default()
+        }
+    }
+}
+
+/// Matches ordered by a column, at most; beyond this the list shows the
+/// first `SORT_CAP` in relevance order, sorted.
+pub const SORT_CAP: usize = 200_000;
 
 pub enum Notice {
     Status(Status),
@@ -58,7 +102,7 @@ struct Shared {
     status: Mutex<Status>,
     /// Bumped by `stop`; workers of an older session exit at their next check.
     session: AtomicU64,
-    query: Mutex<Option<(u64, String, usize)>>,
+    query: Mutex<Option<Request>>,
     wake: Condvar,
     notify: Notify,
 }
@@ -162,7 +206,7 @@ impl FileSearch {
     }
 
     /// Search for `text`; the answer arrives as `Notice::Results`.
-    pub fn query(&mut self, generation: u64, text: &str, limit: usize) {
+    pub fn query(&mut self, generation: u64, text: &str, limit: usize, sort: Sort, extend: bool) {
         if !self.search_thread {
             let shared = self.shared.clone();
             self.search_thread = std::thread::Builder::new()
@@ -170,7 +214,8 @@ impl FileSearch {
                 .spawn(move || run_searcher(&shared))
                 .is_ok();
         }
-        *self.shared.query.lock().unwrap_or_else(|p| p.into_inner()) = Some((generation, text.to_string(), limit));
+        *self.shared.query.lock().unwrap_or_else(|p| p.into_inner()) =
+            Some(Request { generation, text: text.to_string(), limit, sort, extend });
         self.shared.wake.notify_one();
     }
 
@@ -244,9 +289,113 @@ fn search_blocking(shared: &Shared, text: &str, limit: usize) -> (Vec<Hit>, usiz
     search_all(volumes.iter(), &query, limit.max(1))
 }
 
+struct Request {
+    generation: u64,
+    text: String,
+    limit: usize,
+    sort: Sort,
+    /// Same query and order, longer list: reuse the sorted result.
+    extend: bool,
+}
+
+/// Read size and modification time for the rows about to be shown.
+pub fn stat(hit: &mut Hit) {
+    if hit.modified.is_some() {
+        return;
+    }
+    let path = if hit.path.len() >= 240 { format!(r"\\?\{}", hit.path) } else { hit.path.clone() };
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut data = WIN32_FILE_ATTRIBUTE_DATA::default();
+    // SAFETY: the path is NUL-terminated and `data` matches the info level.
+    let read = unsafe {
+        GetFileAttributesExW(PCWSTR(wide.as_ptr()), GetFileExInfoStandard, (&mut data as *mut WIN32_FILE_ATTRIBUTE_DATA).cast())
+    };
+    if read.is_ok() {
+        let time = data.ftLastWriteTime;
+        hit.modified = Some((u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime));
+        if !hit.is_dir {
+            hit.size = Some((u64::from(data.nFileSizeHigh) << 32) | u64::from(data.nFileSizeLow));
+        }
+    }
+}
+
+/// `2026-12-22 15:05` in local time, as Explorer's details view shows it.
+pub fn format_modified(filetime: u64) -> String {
+    let time = FILETIME { dwLowDateTime: filetime as u32, dwHighDateTime: (filetime >> 32) as u32 };
+    let mut utc = SYSTEMTIME::default();
+    let mut local = SYSTEMTIME::default();
+    // SAFETY: plain conversions between caller-owned structs.
+    let converted = unsafe {
+        FileTimeToSystemTime(&time, &mut utc).is_ok() && SystemTimeToTzSpecificLocalTime(None, &utc, &mut local).is_ok()
+    };
+    if !converted {
+        return String::new();
+    }
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", local.wYear, local.wMonth, local.wDay, local.wHour, local.wMinute)
+}
+
+/// Explorer's size column: whole kilobytes, rounded up.
+pub fn format_size(bytes: u64) -> String {
+    let kilobytes = bytes.div_ceil(1024);
+    let digits = kilobytes.to_string();
+    let mut grouped = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    format!("{grouped} KB")
+}
+
+fn parent_of(path: &str) -> &str {
+    path.rsplit_once('\\').map_or("", |(parent, _)| parent)
+}
+
+fn compare_present(a: Option<u64>, b: Option<u64>, descending: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (Some(a), Some(b)) => {
+            if descending {
+                b.cmp(&a)
+            } else {
+                a.cmp(&b)
+            }
+        }
+        // Unknown values (folders have no size) go last either way.
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => Ordering::Equal,
+    }
+}
+
+/// Order hits by a column. Stable, so ties keep relevance order.
+pub fn sort_hits(hits: &mut [Hit], sort: Sort) {
+    match sort.key {
+        SortKey::Relevance => return,
+        SortKey::Name => hits.sort_by_cached_key(|hit| index::fold(&hit.name)),
+        SortKey::Folder => hits.sort_by_cached_key(|hit| (index::fold(parent_of(&hit.path)), index::fold(&hit.name))),
+        SortKey::Modified => hits.sort_by(|a, b| compare_present(a.modified, b.modified, sort.descending)),
+        SortKey::Size => hits.sort_by(|a, b| compare_present(a.size, b.size, sort.descending)),
+    }
+    if sort.descending && matches!(sort.key, SortKey::Name | SortKey::Folder) {
+        hits.reverse();
+    }
+}
+
+fn search_sorted(shared: &Shared, text: &str, sort: Sort) -> (Vec<Hit>, usize) {
+    let (mut hits, total) = search_blocking(shared, text, SORT_CAP);
+    if matches!(sort.key, SortKey::Modified | SortKey::Size) {
+        hits.iter_mut().for_each(stat);
+    }
+    sort_hits(&mut hits, sort);
+    (hits, total)
+}
+
 fn run_searcher(shared: &Shared) {
+    let mut sorted: Option<(String, Sort, Vec<Hit>, usize)> = None;
     loop {
-        let (generation, text, limit) = {
+        let Request { generation, text, limit, sort, extend } = {
             let mut slot = shared.query.lock().unwrap_or_else(|p| p.into_inner());
             loop {
                 if let Some(request) = slot.take() {
@@ -255,8 +404,21 @@ fn run_searcher(shared: &Shared) {
                 slot = shared.wake.wait(slot).unwrap_or_else(|p| p.into_inner());
             }
         };
-        let (hits, total) = search_blocking(shared, &text, limit);
-        (shared.notify)(Notice::Results(Results { generation, hits, total }));
+        let (mut hits, total, reachable) = if sort.key == SortKey::Relevance {
+            sorted = None;
+            let (hits, total) = search_blocking(shared, &text, limit);
+            (hits, total, total)
+        } else {
+            let reusable = extend && sorted.as_ref().is_some_and(|(cached, order, _, _)| *cached == text && *order == sort);
+            if !reusable {
+                let (hits, total) = search_sorted(shared, &text, sort);
+                sorted = Some((text.clone(), sort, hits, total));
+            }
+            let (_, _, all, total) = sorted.as_ref().expect("filled above");
+            (all[..limit.min(all.len())].to_vec(), *total, all.len())
+        };
+        hits.iter_mut().for_each(stat);
+        (shared.notify)(Notice::Results(Results { generation, hits, total, reachable }));
     }
 }
 
@@ -372,5 +534,52 @@ fn run_indexer(shared: &Shared, session: u64) {
             }
         }
         shared.set_status(session, Status::Ready { files: total_files(shared) });
+    }
+}
+
+#[cfg(test)]
+mod sort_tests {
+    use super::*;
+
+    fn hit(name: &str, path: &str, modified: Option<u64>, size: Option<u64>) -> Hit {
+        Hit { name: name.into(), path: path.into(), is_dir: size.is_none(), modified, size }
+    }
+
+    #[test]
+    fn header_clicks_cycle_like_explorer_then_back_to_relevance() {
+        let none = Sort::default();
+        let name = none.clicked(SortKey::Name);
+        assert_eq!(name, Sort { key: SortKey::Name, descending: false });
+        let name_reversed = name.clicked(SortKey::Name);
+        assert!(name_reversed.descending);
+        assert_eq!(name_reversed.clicked(SortKey::Name), Sort::default());
+        assert_eq!(name.clicked(SortKey::Modified), Sort { key: SortKey::Modified, descending: true });
+    }
+
+    #[test]
+    fn sorts_by_each_column_with_unknown_values_last() {
+        let base = vec![
+            hit("b.txt", r"C:\z\b.txt", Some(2), Some(10)),
+            hit("A 폴더", r"C:\a\A 폴더", Some(3), None),
+            hit("c.txt", r"C:\m\c.txt", None, Some(30)),
+        ];
+        let names = |hits: &[Hit]| hits.iter().map(|hit| hit.name.clone()).collect::<Vec<_>>();
+        let mut hits = base.clone();
+        sort_hits(&mut hits, Sort { key: SortKey::Name, descending: false });
+        assert_eq!(names(&hits), ["A 폴더", "b.txt", "c.txt"]);
+        sort_hits(&mut hits, Sort { key: SortKey::Folder, descending: true });
+        assert_eq!(names(&hits), ["b.txt", "c.txt", "A 폴더"]);
+        sort_hits(&mut hits, Sort { key: SortKey::Modified, descending: true });
+        assert_eq!(names(&hits), ["A 폴더", "b.txt", "c.txt"]);
+        sort_hits(&mut hits, Sort { key: SortKey::Size, descending: false });
+        assert_eq!(names(&hits), ["b.txt", "c.txt", "A 폴더"]);
+    }
+
+    #[test]
+    fn sizes_read_like_explorer() {
+        assert_eq!(format_size(0), "0 KB");
+        assert_eq!(format_size(1), "1 KB");
+        assert_eq!(format_size(1024), "1 KB");
+        assert_eq!(format_size(5_000_000), "4,883 KB");
     }
 }
