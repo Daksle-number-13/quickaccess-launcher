@@ -22,7 +22,10 @@ use index::{search_all, Query, VolumeIndex};
 use ntfs::{OpenError, ReadError, Volume};
 
 /// Results shown under the launcher's own shortcuts.
-pub const RESULT_LIMIT: usize = 60;
+/// Hits resolved for a new query; scrolling asks for more in `MORE_STEP`s,
+/// so every match can be reached without building paths for all of them.
+pub const FIRST_PAGE: usize = 300;
+pub const MORE_STEP: usize = 1000;
 const POLL_INTERVAL: Duration = Duration::from_millis(1000);
 const RESCAN_DELAY: Duration = Duration::from_secs(30);
 
@@ -55,7 +58,7 @@ struct Shared {
     status: Mutex<Status>,
     /// Bumped by `stop`; workers of an older session exit at their next check.
     session: AtomicU64,
-    query: Mutex<Option<(u64, String)>>,
+    query: Mutex<Option<(u64, String, usize)>>,
     wake: Condvar,
     notify: Notify,
 }
@@ -159,7 +162,7 @@ impl FileSearch {
     }
 
     /// Search for `text`; the answer arrives as `Notice::Results`.
-    pub fn query(&mut self, generation: u64, text: &str) {
+    pub fn query(&mut self, generation: u64, text: &str, limit: usize) {
         if !self.search_thread {
             let shared = self.shared.clone();
             self.search_thread = std::thread::Builder::new()
@@ -167,13 +170,13 @@ impl FileSearch {
                 .spawn(move || run_searcher(&shared))
                 .is_ok();
         }
-        *self.shared.query.lock().unwrap_or_else(|p| p.into_inner()) = Some((generation, text.to_string()));
+        *self.shared.query.lock().unwrap_or_else(|p| p.into_inner()) = Some((generation, text.to_string(), limit));
         self.shared.wake.notify_one();
     }
 
     /// Run one query synchronously; for the command-line self-check.
     pub fn search_now(&self, text: &str) -> (Vec<Hit>, usize) {
-        search_blocking(&self.shared, text)
+        search_blocking(&self.shared, text, FIRST_PAGE)
     }
 }
 
@@ -233,17 +236,17 @@ pub fn self_check(report: &std::path::Path) -> i32 {
     i32::from(!ok)
 }
 
-fn search_blocking(shared: &Shared, text: &str) -> (Vec<Hit>, usize) {
+fn search_blocking(shared: &Shared, text: &str, limit: usize) -> (Vec<Hit>, usize) {
     let Some(query) = Query::new(text) else {
         return (Vec::new(), 0);
     };
     let volumes = shared.volumes.read().unwrap_or_else(|p| p.into_inner());
-    search_all(volumes.iter(), &query, RESULT_LIMIT)
+    search_all(volumes.iter(), &query, limit.max(1))
 }
 
 fn run_searcher(shared: &Shared) {
     loop {
-        let (generation, text) = {
+        let (generation, text, limit) = {
             let mut slot = shared.query.lock().unwrap_or_else(|p| p.into_inner());
             loop {
                 if let Some(request) = slot.take() {
@@ -252,7 +255,7 @@ fn run_searcher(shared: &Shared) {
                 slot = shared.wake.wait(slot).unwrap_or_else(|p| p.into_inner());
             }
         };
-        let (hits, total) = search_blocking(shared, &text);
+        let (hits, total) = search_blocking(shared, &text, limit);
         (shared.notify)(Notice::Results(Results { generation, hits, total }));
     }
 }

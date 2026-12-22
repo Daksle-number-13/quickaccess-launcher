@@ -71,6 +71,8 @@ pub enum Event {
     Instance(InstanceRequest),
     RequestIcons,
     FileSearch(Notice),
+    /// The PC file list was scrolled near its end: load the next page.
+    MoreFiles,
     /// The admin startup task was turned on (`Some(exe)`) or off (`None`).
     AdminTask { executable: Option<String>, result: Result<(), String> },
 }
@@ -215,6 +217,10 @@ pub struct App {
     /// A Task Scheduler change for "start as administrator" is running.
     admin_task_busy: bool,
     file_query_generation: u64,
+    /// Hits asked of the file index for the current query.
+    file_limit: usize,
+    /// The pending query only lengthens the shown list.
+    file_extending: bool,
     update_installing: bool,
 }
 
@@ -391,6 +397,8 @@ pub fn install(store: ConfigStore, load: LoadResult, options: &RunOptions) -> wi
         file_view: FileView { enabled: load.config.file_search, status: FileStatus::Off },
         admin_task_busy: false,
         file_query_generation: 0,
+        file_limit: crate::filesearch::FIRST_PAGE,
+        file_extending: false,
         update_installing: false,
     };
     APP.with(|cell| *cell.borrow_mut() = Some(app));
@@ -564,6 +572,22 @@ impl App {
     }
 
     fn request_file_results(&mut self) {
+        self.file_limit = crate::filesearch::FIRST_PAGE;
+        self.file_extending = false;
+        self.send_file_query();
+    }
+
+    /// Same query, longer list: every match stays reachable by scrolling.
+    fn request_more_files(&mut self) {
+        if !self.popup.pane_open || !self.popup.has_file_query() {
+            return;
+        }
+        self.file_limit = self.popup.file_count() + crate::filesearch::MORE_STEP;
+        self.file_extending = true;
+        self.send_file_query();
+    }
+
+    fn send_file_query(&mut self) {
         if !self.popup.pane_open {
             return;
         }
@@ -574,15 +598,16 @@ impl App {
         self.file_query_generation += 1;
         self.popup.file_generation = self.file_query_generation;
         let query = self.popup.file_query_text();
-        self.file_search.query(self.file_query_generation, &query);
+        self.file_search.query(self.file_query_generation, &query, self.file_limit);
     }
 
     fn on_file_notice(&mut self, notice: Notice) {
         match notice {
             Notice::Results(results) => {
                 if results.generation == self.popup.file_generation && self.popup.pane_open {
+                    let extended = std::mem::take(&mut self.file_extending);
                     self.request_hit_icons(&results.hits);
-                    self.popup.set_files(results.hits, results.total);
+                    self.popup.set_files(results.hits, results.total, extended);
                     self.with_popup_view(|popup, data, _| popup.paint(data));
                 }
             }
@@ -879,6 +904,7 @@ impl App {
                 }
                 Event::RequestIcons => self.request_all_icons(),
                 Event::FileSearch(notice) => self.on_file_notice(notice),
+                Event::MoreFiles => self.request_more_files(),
                 Event::AdminTask { executable, result } => self.finish_admin_startup(executable, result),
             }
         }
@@ -987,10 +1013,11 @@ impl App {
     /// Shell icons for PC file results. Registered types share one icon per
     /// extension, so this costs a lookup per new type, not per file.
     fn request_hit_icons(&self, hits: &[crate::filesearch::Hit]) {
+        let mut asked = std::collections::HashSet::new();
         for hit in hits {
             let item_type = if hit.is_dir { ItemType::Folder } else { ItemType::File };
             let key = icon_key(&hit.path, item_type);
-            if !self.icons.contains_key(&key) {
+            if !self.icons.contains_key(&key) && asked.insert(key.clone()) {
                 self.icon_service.request(&key, &hit.path);
             }
         }
@@ -2215,7 +2242,7 @@ pub mod dev {
                     app.on_file_query_changed();
                     if matches!(status, FileStatus::Ready { .. }) {
                         app.request_hit_icons(&hits);
-                        app.popup.set_files(hits.clone(), 2_847);
+                        app.popup.set_files(hits.clone(), hits.len(), false);
                     }
                     app.with_popup_view(|popup, data, _| popup.paint(data));
                 });

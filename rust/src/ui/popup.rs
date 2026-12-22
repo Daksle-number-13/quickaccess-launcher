@@ -206,8 +206,10 @@ pub struct Popup {
     /// Width of the launcher part, which never changes with the pane.
     base_width: i32,
     pane_width: i32,
-    files: Vec<Hit>,
+    files: Arc<Vec<Hit>>,
     file_total: usize,
+    /// More hits were asked for and have not arrived yet.
+    more_pending: bool,
     file_has_query: bool,
     file_notice: Option<FileNotice>,
     pub file_generation: u64,
@@ -319,8 +321,9 @@ impl Popup {
                 pane_open: false,
                 base_width: 400,
                 pane_width: 0,
-                files: Vec::new(),
+                files: Arc::new(Vec::new()),
                 file_total: 0,
+                more_pending: false,
                 file_has_query: false,
                 file_notice: None,
                 file_generation: 0,
@@ -367,18 +370,49 @@ impl Popup {
     }
 
     /// Adopt file results; keyboard focus on a file row returns to the box.
-    pub fn set_files(&mut self, hits: Vec<Hit>, total: usize) {
-        if matches!(self.kit.focus, Some(id) if id == W_FILE_NOTICE || id >= W_FILE) {
-            self.kit.focus = Some(W_FILE_SEARCH);
+    /// `extended` keeps the scroll position and focus: the hits are the
+    /// same query's list, only longer.
+    pub fn set_files(&mut self, hits: Vec<Hit>, total: usize, extended: bool) {
+        self.more_pending = false;
+        if extended {
+            let rows = hits.len();
+            if matches!(self.kit.focus, Some(id) if id >= W_FILE && (id - W_FILE) as usize >= rows) {
+                self.kit.focus = Some(W_FILE_SEARCH);
+            }
+        } else {
+            if matches!(self.kit.focus, Some(id) if id == W_FILE_NOTICE || id >= W_FILE) {
+                self.kit.focus = Some(W_FILE_SEARCH);
+            }
+            self.file_scroll = 0.0;
         }
-        self.files = hits;
+        self.files = Arc::new(hits);
         self.file_total = total;
-        self.file_scroll = 0.0;
+        self.file_scroll = self.file_scroll.clamp(0.0, self.file_max_scroll());
         self.invalidate();
+        self.request_more_if_needed();
     }
 
     pub fn clear_files(&mut self) {
-        self.set_files(Vec::new(), 0);
+        self.set_files(Vec::new(), 0, false);
+    }
+
+    pub fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
+    /// Ask for the next page when the view nears the end of the loaded hits.
+    fn request_more_if_needed(&mut self) {
+        if !self.pane_open || self.more_pending || self.files.len() >= self.file_total {
+            return;
+        }
+        let viewport = self.pane_viewport();
+        let pitch = FILE_ROW + FILE_ROW_GAP;
+        let last_visible = ((self.file_scroll + viewport.h) / pitch).ceil() as usize;
+        let focused = self.focused_file_row().unwrap_or(0);
+        if last_visible.max(focused) + 30 >= self.files.len() {
+            self.more_pending = true;
+            crate::app::post_event(crate::app::Event::MoreFiles);
+        }
     }
 
     /// The file box changed; returns whether it holds a query.
@@ -386,9 +420,10 @@ impl Popup {
         let query = self.file_query_text();
         self.file_has_query = query.split(crate::pyish::is_space).any(|part| !part.is_empty());
         if !self.file_has_query {
-            self.files.clear();
+            self.files = Arc::new(Vec::new());
             self.file_total = 0;
         }
+        self.more_pending = false;
         if self.kit.focus != Some(W_FILE_SEARCH) {
             self.kit.focus = Some(W_FILE_SEARCH);
         }
@@ -424,9 +459,10 @@ impl Popup {
             }
         } else {
             set_edit_text(self.file_edit, "");
-            self.files.clear();
+            self.files = Arc::new(Vec::new());
             self.file_total = 0;
             self.file_has_query = false;
+            self.more_pending = false;
             if matches!(self.kit.focus, Some(id) if is_pane_widget(id)) {
                 self.kit.focus = Some(W_SEARCH);
             }
@@ -713,7 +749,7 @@ impl Popup {
         let pane = self.pane_open.then(|| PaneFrame {
             left: self.pane_left(),
             right: self.pane_right(),
-            files: self.files.clone(),
+            files: Arc::clone(&self.files),
             file_total: self.file_total,
             notice: self.file_notice.clone(),
             scroll: self.file_scroll,
@@ -824,6 +860,7 @@ impl Popup {
         }
         if self.dragging_file_scroll {
             self.file_scroll = scroll_from_pointer(y, self.file_scroll_track(), self.file_content_height());
+            self.request_more_if_needed();
             self.invalidate();
             return;
         }
@@ -958,6 +995,7 @@ impl Popup {
         let notches = delta as f32 / 120.0;
         if self.pane_open && self.pointer_x >= self.base_width as f32 {
             self.file_scroll = (self.file_scroll - notches * WHEEL_STEP).clamp(0.0, self.file_max_scroll());
+            self.request_more_if_needed();
         } else {
             self.scroll = (self.scroll - notches * WHEEL_STEP).clamp(0.0, self.max_scroll());
         }
@@ -1012,6 +1050,7 @@ impl Popup {
             self.file_scroll += rect.bottom() - viewport.bottom();
         }
         self.file_scroll = self.file_scroll.clamp(0.0, self.file_max_scroll());
+        self.request_more_if_needed();
     }
 
     fn navigate_files(&mut self, row: usize, vk: u16) {
@@ -1297,7 +1336,7 @@ fn pane_viewport(left: f32, right: f32, height: f32) -> R {
 struct PaneFrame {
     left: f32,
     right: f32,
-    files: Vec<Hit>,
+    files: Arc<Vec<Hit>>,
     file_total: usize,
     notice: Option<FileNotice>,
     scroll: f32,
@@ -1428,7 +1467,7 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
         (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
         (_, 0) => String::new(),
         (_, total) if total > pane.files.len() => {
-            format!("{}개 중 {}개 표시 · Ctrl+Enter 폴더 열기", group_digits(total), pane.files.len())
+            format!("{}개 · 내리면 계속 표시 · Ctrl+Enter 폴더 열기", group_digits(total))
         }
         (_, total) => format!("{}개 · Ctrl+Enter 폴더 열기", group_digits(total)),
     };
