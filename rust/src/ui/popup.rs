@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::app::{dispatch, with_app, Action, App};
-use crate::filesearch::{Hit, Status as FileStatus};
+use crate::filesearch::{format_modified, format_size, Hit, Sort, SortKey, Status as FileStatus};
 use crate::geometry::{
     clamp_to_work_area, grid_navigation_target, pane_dimensions, popup_dimensions, Direction, Point,
     PopupLayout, Rect, Size, BUTTON_HEIGHT, BUTTON_WIDTH, GAP, HEADER_GAP, HEADER_HEIGHT, PADDING,
@@ -60,10 +60,17 @@ const W_FILE_SEARCH: Wid = 6;
 const W_FILE_TOGGLE: Wid = 7;
 const W_FILE_SCROLL: Wid = 8;
 const W_PANE_CLOSE: Wid = 9;
+/// Column headers of the PC file list, `W_SORT + column`.
+const W_SORT: Wid = 20;
 const W_CARD: Wid = 1000;
 const W_FILE: Wid = 3000;
-const FILE_ROW: f32 = 44.0;
-const FILE_ROW_GAP: f32 = 4.0;
+const FILE_ROW: f32 = 30.0;
+const FILE_ROW_GAP: f32 = 2.0;
+const COLUMN_HEADER: f32 = 28.0;
+const SORT_KEYS: [SortKey; 4] = [SortKey::Name, SortKey::Folder, SortKey::Modified, SortKey::Size];
+const COLUMN_TITLES: [&str; 4] = ["이름", "위치", "수정한 날짜", "크기"];
+const GLYPH_SORT_UP: &str = "\u{E70E}";
+const GLYPH_SORT_DOWN: &str = "\u{E70D}";
 const PANE_SUMMARY: f32 = 26.0;
 const GLYPH_CLOSE: &str = "\u{E711}";
 const EN_CHANGE: u32 = 0x0300;
@@ -208,6 +215,10 @@ pub struct Popup {
     pane_width: i32,
     files: Arc<Vec<Hit>>,
     file_total: usize,
+    /// Hits that scrolling can reach (a column-sorted list is capped).
+    file_reachable: usize,
+    /// Column order of the PC file list, kept while the app runs.
+    pub file_sort: Sort,
     /// More hits were asked for and have not arrived yet.
     more_pending: bool,
     file_has_query: bool,
@@ -323,6 +334,8 @@ impl Popup {
                 pane_width: 0,
                 files: Arc::new(Vec::new()),
                 file_total: 0,
+                file_reachable: 0,
+                file_sort: Sort::default(),
                 more_pending: false,
                 file_has_query: false,
                 file_notice: None,
@@ -372,7 +385,7 @@ impl Popup {
     /// Adopt file results; keyboard focus on a file row returns to the box.
     /// `extended` keeps the scroll position and focus: the hits are the
     /// same query's list, only longer.
-    pub fn set_files(&mut self, hits: Vec<Hit>, total: usize, extended: bool) {
+    pub fn set_files(&mut self, hits: Vec<Hit>, total: usize, reachable: usize, extended: bool) {
         self.more_pending = false;
         if extended {
             let rows = hits.len();
@@ -387,13 +400,14 @@ impl Popup {
         }
         self.files = Arc::new(hits);
         self.file_total = total;
+        self.file_reachable = reachable;
         self.file_scroll = self.file_scroll.clamp(0.0, self.file_max_scroll());
         self.invalidate();
         self.request_more_if_needed();
     }
 
     pub fn clear_files(&mut self) {
-        self.set_files(Vec::new(), 0, false);
+        self.set_files(Vec::new(), 0, 0, false);
     }
 
     pub fn file_count(&self) -> usize {
@@ -402,7 +416,7 @@ impl Popup {
 
     /// Ask for the next page when the view nears the end of the loaded hits.
     fn request_more_if_needed(&mut self) {
-        if !self.pane_open || self.more_pending || self.files.len() >= self.file_total {
+        if !self.pane_open || self.more_pending || self.files.len() >= self.file_reachable {
             return;
         }
         let viewport = self.pane_viewport();
@@ -752,6 +766,7 @@ impl Popup {
             files: Arc::clone(&self.files),
             file_total: self.file_total,
             notice: self.file_notice.clone(),
+            sort: self.file_sort,
             scroll: self.file_scroll,
             viewport: self.pane_viewport(),
             content_height: self.file_content_height(),
@@ -960,6 +975,7 @@ impl Popup {
                 vec![Action::OpenSettings]
             }
             Some(W_FILE_TOGGLE | W_PANE_CLOSE) => vec![Action::ToggleFilePane],
+            Some(id) if (W_SORT..W_SORT + 4).contains(&id) => vec![Action::SortFiles(SORT_KEYS[(id - W_SORT) as usize])],
             Some(W_FILE_NOTICE) => self.activate_notice(),
             Some(id) if id >= W_FILE => self.open_file((id - W_FILE) as usize),
             Some(id) if id >= W_CARD => self.activate((id - W_CARD) as usize, config, statuses),
@@ -1324,13 +1340,36 @@ impl Popup {
 }
 
 fn is_pane_widget(id: Wid) -> bool {
-    matches!(id, W_FILE_SEARCH | W_PANE_CLOSE | W_FILE_NOTICE | W_FILE_SCROLL) || id >= W_FILE
+    matches!(id, W_FILE_SEARCH | W_PANE_CLOSE | W_FILE_NOTICE | W_FILE_SCROLL)
+        || (W_SORT..W_SORT + 4).contains(&id)
+        || id >= W_FILE
 }
 
 /// The rows area of the pane, under its search box and summary line.
 fn pane_viewport(left: f32, right: f32, height: f32) -> R {
-    let top = (PADDING + HEADER_HEIGHT + HEADER_GAP) as f32 + PANE_SUMMARY;
+    let top = (PADDING + HEADER_HEIGHT + HEADER_GAP) as f32 + PANE_SUMMARY + COLUMN_HEADER;
     R::new(left, top, right - left, (height - PADDING as f32 - top).max(FILE_ROW))
+}
+
+/// `(x, width)` of the name, location, modified and size columns in a row
+/// of width `w`; a width of 0 hides the column on a narrow pane.
+fn file_columns(x: f32, w: f32) -> [(f32, f32); 4] {
+    const DATE: f32 = 112.0;
+    const SIZE: f32 = 78.0;
+    let gap = 8.0;
+    if w >= 500.0 {
+        let flexible = w - DATE - SIZE - gap * 3.0;
+        let name = (flexible * 0.56).floor();
+        let folder = flexible - name;
+        let folder_x = x + name + gap;
+        let date_x = folder_x + folder + gap;
+        [(x, name), (folder_x, folder), (date_x, DATE), (date_x + DATE + gap, SIZE)]
+    } else if w >= 320.0 {
+        let name = w - DATE - SIZE - gap * 2.0;
+        [(x, name), (0.0, 0.0), (x + name + gap, DATE), (x + name + gap + DATE + gap, SIZE)]
+    } else {
+        [(x, w - SIZE - gap), (0.0, 0.0), (0.0, 0.0), (x + w - SIZE, SIZE)]
+    }
 }
 
 struct PaneFrame {
@@ -1339,6 +1378,7 @@ struct PaneFrame {
     files: Arc<Vec<Hit>>,
     file_total: usize,
     notice: Option<FileNotice>,
+    sort: Sort,
     scroll: f32,
     viewport: R,
     content_height: f32,
@@ -1461,7 +1501,8 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
     );
 
     let viewport = pane.viewport;
-    let summary_row = R::new(pane.left + 2.0, viewport.y - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
+    let summary_row =
+        R::new(pane.left + 2.0, viewport.y - COLUMN_HEADER - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
     painter.text(summary_row.inset(4.0, 0.0), "PC 파일", TextStyle::new(10.0, true, palette.muted));
     let summary = match (&data.files.status, pane.file_total) {
         (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
@@ -1477,6 +1518,42 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
 
     let scrolling = pane.content_height > viewport.h;
     let row_width = viewport.w - if scrolling { 16.0 } else { 0.0 };
+    // Cells start after the icon in the name column, 8 px in elsewhere.
+    const ICON_LEFT: f32 = 8.0;
+    const NAME_INSET: f32 = 34.0;
+    let columns = file_columns(viewport.x, row_width);
+
+    // Column headers: click to sort, as in Explorer's details view.
+    let header = R::new(viewport.x, viewport.y - COLUMN_HEADER, row_width, COLUMN_HEADER - 4.0);
+    painter.fill(R::new(header.x, header.bottom() + 1.0, row_width, 1.0), 0.0, palette.stroke);
+    for (column, &(x, w)) in columns.iter().enumerate() {
+        if w <= 0.0 {
+            continue;
+        }
+        let id = W_SORT + column as Wid;
+        let cell = R::new(x, header.y, w, header.h);
+        kit.hit(cell, id);
+        if kit.hover == Some(id) {
+            painter.fill(cell, kit::CONTROL_RADIUS, palette.surface_hover);
+        }
+        let inset = if column == 0 { NAME_INSET } else { 8.0 };
+        let active = pane.sort.key == SORT_KEYS[column];
+        let title = COLUMN_TITLES[column];
+        let style = TextStyle::new(9.5, active, if active { palette.text } else { palette.muted });
+        let title_width = painter.graphics.measure(title, 9.5, active, 400.0, false).0.ceil();
+        let mut label = R::new(cell.x + inset, cell.y, (cell.w - inset - 4.0).max(1.0), cell.h);
+        if column == 3 {
+            // Sizes are right-aligned, so is their title.
+            label = R::new(cell.right() - 8.0 - title_width - 14.0, cell.y, title_width + 14.0, cell.h);
+        }
+        painter.text(label, title, style);
+        if active {
+            let glyph = if pane.sort.descending { GLYPH_SORT_DOWN } else { GLYPH_SORT_UP };
+            let arrow = R::new(label.x + title_width + 3.0, cell.y, 12.0, cell.h);
+            painter.text(arrow, glyph, TextStyle::new(8.0, false, palette.accent_ink).icon());
+        }
+    }
+
     let row_rect =
         |row: usize| R::new(viewport.x, viewport.y + row as f32 * (FILE_ROW + FILE_ROW_GAP) - pane.scroll, row_width, FILE_ROW);
     let visible_part = |rect: R| {
@@ -1484,7 +1561,7 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
         R::new(rect.x, y, rect.w, rect.bottom().min(viewport.bottom()) - y)
     };
     if let (Some(notice), true) = (&pane.notice, pane.files.is_empty()) {
-        let rect = row_rect(0);
+        let rect = R::new(viewport.x, viewport.y, row_width, 44.0);
         kit.focusables.push(W_FILE_NOTICE);
         if rect.overlaps(viewport) {
             kit.hit(visible_part(rect), W_FILE_NOTICE);
@@ -1503,9 +1580,15 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
             });
         }
     }
-    for (row, hit) in pane.files.iter().enumerate() {
+    let pitch = FILE_ROW + FILE_ROW_GAP;
+    for row in 0..pane.files.len() {
+        kit.focusables.push(W_FILE + row as Wid);
+    }
+    let first = (pane.scroll / pitch).floor().max(0.0) as usize;
+    let last = (((pane.scroll + viewport.h) / pitch).ceil() as usize + 1).min(pane.files.len());
+    for row in first..last {
+        let hit = &pane.files[row];
         let id = W_FILE + row as Wid;
-        kit.focusables.push(id);
         let rect = row_rect(row);
         if !rect.overlaps(viewport) {
             continue;
@@ -1513,16 +1596,24 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
         kit.hit(visible_part(rect), id);
         let hovered = kit.hover == Some(id);
         let focused = kit.focus == Some(id);
+        let [(name_x, name_w), (folder_x, folder_w), (date_x, date_w), (size_x, size_w)] = columns;
         let folder = hit
             .path
             .rsplit_once('\\')
             .map(|(parent, _)| if parent.ends_with(':') { format!("{parent}\\") } else { parent.to_string() })
             .unwrap_or_default();
-        let folder = painter.graphics.ellipsize_middle(&folder, rect.w - 60.0, 9.0, false);
+        let folder = if folder_w > 0.0 {
+            painter.graphics.ellipsize_middle(&folder, folder_w - 12.0, 9.5, false)
+        } else {
+            String::new()
+        };
         let key = icon_key(&hit.path, if hit.is_dir { ItemType::Folder } else { ItemType::File });
         let icon = data.icons.get(&key).cloned();
-        let name_rect = R::new(rect.x + 44.0, rect.y + 4.0, rect.w - 52.0, 20.0);
-        let marks = match_marks(painter, &hit.name, &pane.terms, 11.0, name_rect.w);
+        let name_rect = R::new(name_x + NAME_INSET, rect.y, (name_w - NAME_INSET - 4.0).max(1.0), rect.h);
+        let marks = match_marks(painter, &hit.name, &pane.terms, 10.5, name_rect.w);
+        let modified = hit.modified.map(format_modified).unwrap_or_default();
+        let size = if hit.is_dir { String::new() } else { hit.size.map(format_size).unwrap_or_default() };
+        let icon_rect = R::new(name_x + ICON_LEFT, rect.y + (rect.h - 18.0) / 2.0, 18.0, 18.0);
         painter.clip(viewport, |painter| {
             if focused {
                 painter.fill(rect, kit::CONTROL_RADIUS, palette.select);
@@ -1531,23 +1622,29 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
                 painter.fill(rect, kit::CONTROL_RADIUS, palette.surface_hover);
             }
             for (start, width) in &marks {
-                painter.fill(R::new(name_rect.x + start - 1.0, name_rect.y + 2.0, width + 2.0, name_rect.h - 3.0), 2.0, palette.highlight);
+                painter.fill(R::new(name_rect.x + start - 1.0, rect.y + 6.0, width + 2.0, rect.h - 12.0), 2.0, palette.highlight);
             }
             if icon.is_none() {
                 let glyph = if hit.is_dir { GLYPH_FOLDER } else { GLYPH_FILE };
-                painter.text(R::new(rect.x + 10.0, rect.y + 10.0, 24.0, 24.0), glyph, TextStyle::new(15.0, false, palette.muted).icon());
+                painter.text(icon_rect, glyph, TextStyle::new(13.0, false, palette.muted).icon());
             }
-            painter.text(name_rect, &hit.name, TextStyle::new(11.0, true, palette.text));
-            painter.text(
-                R::new(rect.x + 44.0, rect.y + 23.0, rect.w - 52.0, 16.0),
-                &folder,
-                TextStyle::new(9.0, false, palette.muted),
-            );
+            painter.text(name_rect, &hit.name, TextStyle::new(10.5, false, palette.text));
+            let small = TextStyle::new(9.5, false, palette.muted);
+            if folder_w > 0.0 {
+                painter.text(R::new(folder_x + 8.0, rect.y, folder_w - 10.0, rect.h), &folder, small);
+            }
+            if date_w > 0.0 {
+                painter.text(R::new(date_x + 8.0, rect.y, date_w - 10.0, rect.h), &modified, small);
+            }
+            if size_w > 0.0 {
+                let mut right = small;
+                right.align = Align::End;
+                painter.text(R::new(size_x, rect.y, size_w - 8.0, rect.h), &size, right);
+            }
         });
         if let Some(image) = &icon {
-            let target = R::new(rect.x + 10.0, rect.y + 10.0, 24.0, 24.0);
-            if viewport.encloses(target) {
-                painter.image(&key, image, target);
+            if viewport.encloses(icon_rect) {
+                painter.image(&key, image, icon_rect);
             }
         }
     }

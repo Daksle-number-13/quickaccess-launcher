@@ -128,7 +128,7 @@ pub fn popup_dimensions(
 
 /// Width of the PC file pane that opens to the right of the launcher grid,
 /// and the viewport height the popup grows to while it is open.
-pub const PANE_WIDTH: i32 = 440;
+pub const PANE_WIDTH: i32 = 680;
 pub const PANE_MIN_WIDTH: i32 = 280;
 pub const PANE_MIN_VIEWPORT: i32 = 420;
 
