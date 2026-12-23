@@ -1501,7 +1501,8 @@ fn paint_pane(painter: &mut Painter<'_>, kit: &mut Kit, data: &ViewData<'_>, fra
     );
 
     let viewport = pane.viewport;
-    let summary_row = R::new(pane.left + 2.0, viewport.y - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
+    let summary_row =
+        R::new(pane.left + 2.0, viewport.y - COLUMN_HEADER - PANE_SUMMARY, pane.right - pane.left - 4.0, PANE_SUMMARY - 6.0);
     painter.text(summary_row.inset(4.0, 0.0), "PC 파일", TextStyle::new(10.0, true, palette.muted));
     let summary = match (&data.files.status, pane.file_total) {
         (FileStatus::Indexing { files }, _) => format!("목록 만드는 중 · {}개", group_digits(*files)),
