@@ -108,7 +108,7 @@ struct FileNotice {
     clickable: bool,
 }
 
-fn file_notice(view: &FileView, has_query: bool, has_hits: bool) -> Option<FileNotice> {
+fn file_notice(view: &FileView, has_query: bool, has_hits: bool, searching: bool) -> Option<FileNotice> {
     let notice = |text: &str, clickable| Some(FileNotice { text: text.to_string(), clickable });
     match &view.status {
         FileStatus::NeedsAdmin => notice("PC 파일 검색은 관리자 권한이 필요합니다 · 눌러서 관리자 권한으로 다시 시작", true),
@@ -121,6 +121,8 @@ fn file_notice(view: &FileView, has_query: bool, has_hits: bool) -> Option<FileN
             clickable: false,
         }),
         _ if !has_query => notice("찾을 파일이나 폴더 이름을 입력하세요", false),
+        // Until the answer arrives, "no match" would be a guess.
+        FileStatus::Ready { .. } if searching => notice("검색하는 중입니다…", false),
         FileStatus::Ready { .. } => notice("일치하는 PC 파일이 없습니다", false),
         FileStatus::Off => notice("PC 파일 검색을 준비하는 중입니다", false),
     }
@@ -224,6 +226,8 @@ pub struct Popup {
     file_has_query: bool,
     file_notice: Option<FileNotice>,
     pub file_generation: u64,
+    /// A query was sent and its results have not arrived yet.
+    pub file_searching: bool,
     file_scroll: f32,
     dragging_file_scroll: bool,
     pointer_x: f32,
@@ -340,6 +344,7 @@ impl Popup {
                 file_has_query: false,
                 file_notice: None,
                 file_generation: 0,
+                file_searching: false,
                 file_scroll: 0.0,
                 dragging_file_scroll: false,
                 pointer_x: 0.0,
@@ -387,6 +392,7 @@ impl Popup {
     /// same query's list, only longer.
     pub fn set_files(&mut self, hits: Vec<Hit>, total: usize, reachable: usize, extended: bool) {
         self.more_pending = false;
+        self.file_searching = false;
         if extended {
             let rows = hits.len();
             if matches!(self.kit.focus, Some(id) if id >= W_FILE && (id - W_FILE) as usize >= rows) {
@@ -485,6 +491,20 @@ impl Popup {
         self.edit_rect = None;
     }
 
+    pub fn is_foreground(&self) -> bool {
+        crate::platform::foreground_window() == self.hwnd.0 as isize
+    }
+
+    /// Reactivate a popup left open behind another app, keeping its query.
+    pub fn bring_to_front(&mut self) {
+        // SAFETY: the process just received the hotkey that entitles it to
+        // take the foreground.
+        unsafe {
+            let _ = SetForegroundWindow(self.hwnd);
+        }
+        self.focus_file_search();
+    }
+
     /// Move keyboard focus into the pane's search box.
     pub fn focus_file_search(&mut self) {
         self.kit.focus = Some(W_FILE_SEARCH);
@@ -497,7 +517,7 @@ impl Popup {
 
     /// Hand the shown notice to the frame and hit testing.
     fn sync_notice(&mut self, view: &FileView) {
-        self.file_notice = if self.pane_open { file_notice(view, self.file_has_query, !self.files.is_empty()) } else { None };
+        self.file_notice = if self.pane_open { file_notice(view, self.file_has_query, !self.files.is_empty(), self.file_searching) } else { None };
     }
 
     fn apply_query(&mut self, query: &str) {
