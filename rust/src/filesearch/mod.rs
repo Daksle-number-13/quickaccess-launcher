@@ -9,7 +9,8 @@
 pub mod index;
 pub mod ntfs;
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -383,17 +384,101 @@ pub fn sort_hits(hits: &mut [Hit], sort: Sort) {
     }
 }
 
-fn search_sorted(shared: &Shared, text: &str, sort: Sort) -> (Vec<Hit>, usize) {
+/// Dates and sizes already read, so narrowing a query ("C", "CC", "CCU")
+/// or switching between date and size order does not read them again.
+/// Entries expire so a file changed since stays correct.
+struct StatCache {
+    entries: HashMap<String, (Option<u64>, Option<u64>)>,
+    since: Instant,
+}
+
+const STAT_CACHE_TTL: Duration = Duration::from_secs(60);
+const STAT_CACHE_MAX: usize = 400_000;
+const STAT_THREADS: usize = 8;
+/// How many hits a stat worker reads between checks for a newer query.
+const STAT_CHECK_EVERY: usize = 128;
+
+impl StatCache {
+    fn new() -> Self {
+        Self { entries: HashMap::new(), since: Instant::now() }
+    }
+
+    fn expire(&mut self) {
+        if self.since.elapsed() > STAT_CACHE_TTL || self.entries.len() > STAT_CACHE_MAX {
+            self.entries.clear();
+            self.since = Instant::now();
+        }
+    }
+}
+
+/// A newer query is waiting, so the current one's answer would be thrown away.
+fn superseded(shared: &Shared) -> bool {
+    shared.query.lock().unwrap_or_else(|p| p.into_inner()).is_some()
+}
+
+/// Read dates and sizes for every hit, in parallel and from the cache where
+/// possible. Returns `false`, leaving the work unfinished, once a newer query
+/// arrives.
+fn stat_all(shared: &Shared, hits: &mut [Hit], cache: &mut StatCache) -> bool {
+    cache.expire();
+    let mut missing: Vec<usize> = Vec::new();
+    for (position, hit) in hits.iter_mut().enumerate() {
+        if hit.modified.is_some() {
+            continue;
+        }
+        match cache.entries.get(&hit.path) {
+            Some(&(modified, size)) => {
+                hit.modified = modified;
+                hit.size = size;
+            }
+            None => missing.push(position),
+        }
+    }
+    if missing.is_empty() {
+        return true;
+    }
+    let mut work: Vec<Hit> = missing.iter().map(|&position| std::mem::take(&mut hits[position])).collect();
+    let cancelled = AtomicBool::new(false);
+    let chunk = work.len().div_ceil(STAT_THREADS).max(1);
+    std::thread::scope(|scope| {
+        for part in work.chunks_mut(chunk) {
+            let cancelled = &cancelled;
+            scope.spawn(move || {
+                for (done, hit) in part.iter_mut().enumerate() {
+                    if done % STAT_CHECK_EVERY == 0 && (cancelled.load(Ordering::Relaxed) || superseded(shared)) {
+                        cancelled.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                    stat(hit);
+                }
+            });
+        }
+    });
+    for (&position, hit) in missing.iter().zip(work) {
+        if hit.modified.is_some() {
+            cache.entries.insert(hit.path.clone(), (hit.modified, hit.size));
+        }
+        hits[position] = hit;
+    }
+    !cancelled.load(Ordering::Relaxed)
+}
+
+/// `None` when a newer query arrived first.
+fn search_sorted(shared: &Shared, text: &str, sort: Sort, cache: &mut StatCache) -> Option<(Vec<Hit>, usize)> {
     let (mut hits, total) = search_blocking(shared, text, SORT_CAP);
-    if matches!(sort.key, SortKey::Modified | SortKey::Size) {
-        hits.iter_mut().for_each(stat);
+    if superseded(shared) {
+        return None;
+    }
+    if matches!(sort.key, SortKey::Modified | SortKey::Size) && !stat_all(shared, &mut hits, cache) {
+        return None;
     }
     sort_hits(&mut hits, sort);
-    (hits, total)
+    Some((hits, total))
 }
 
 fn run_searcher(shared: &Shared) {
     let mut sorted: Option<(String, Sort, Vec<Hit>, usize)> = None;
+    let mut cache = StatCache::new();
     loop {
         let Request { generation, text, limit, sort, extend } = {
             let mut slot = shared.query.lock().unwrap_or_else(|p| p.into_inner());
@@ -411,13 +496,19 @@ fn run_searcher(shared: &Shared) {
         } else {
             let reusable = extend && sorted.as_ref().is_some_and(|(cached, order, _, _)| *cached == text && *order == sort);
             if !reusable {
-                let (hits, total) = search_sorted(shared, &text, sort);
+                let Some((hits, total)) = search_sorted(shared, &text, sort, &mut cache) else {
+                    // Typing went on; answer only the latest query.
+                    sorted = None;
+                    continue;
+                };
                 sorted = Some((text.clone(), sort, hits, total));
             }
             let (_, _, all, total) = sorted.as_ref().expect("filled above");
             (all[..limit.min(all.len())].to_vec(), *total, all.len())
         };
-        hits.iter_mut().for_each(stat);
+        if !stat_all(shared, &mut hits, &mut cache) {
+            continue;
+        }
         (shared.notify)(Notice::Results(Results { generation, hits, total, reachable }));
     }
 }

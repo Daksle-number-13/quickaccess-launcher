@@ -607,6 +607,10 @@ impl App {
         }
         self.file_query_generation += 1;
         self.popup.file_generation = self.file_query_generation;
+        if !self.file_extending {
+            self.popup.file_searching = true;
+            self.popup.invalidate();
+        }
         let query = self.popup.file_query_text();
         let sort = self.popup.file_sort;
         self.file_search.query(self.file_query_generation, &query, self.file_limit, sort, self.file_extending);
@@ -802,7 +806,7 @@ impl App {
             Deferred::RetryIntegrations => self.retry_integrations(),
             Deferred::CheckPopupFocus(generation) => {
                 let focused = platform::foreground_window() == self.popup.hwnd.0 as isize;
-                if generation == self.popup.show_generation && !focused {
+                if generation == self.popup.show_generation && !focused && !self.popup.pane_open {
                     self.popup.hide(false);
                 }
             }
@@ -812,7 +816,9 @@ impl App {
 
     /// Hide on focus loss, re-checking later during the show transition.
     pub fn on_popup_deactivated(&mut self) {
-        if self.popup.suppress_deactivate || !self.popup.visible {
+        // With the PC file pane open the window stays put, so files can be
+        // dragged into other apps and the search kept while working there.
+        if self.popup.suppress_deactivate || !self.popup.visible || self.popup.pane_open {
             return;
         }
         if self.popup.is_arming() {
@@ -926,6 +932,10 @@ impl App {
         match self.hotkeys.binding_for(id) {
             // Pressing the panel hotkey again while the panel is up opens
             // (or closes) the PC file pane, like the magnifier button.
+            // A pane left open behind another app comes back to the front first.
+            Some(Binding::Panel) if self.popup.visible && self.popup.pane_open && !self.popup.is_foreground() => {
+                self.popup.bring_to_front()
+            }
             Some(Binding::Panel) if self.popup.visible && self.config.file_search => self.toggle_file_pane(),
             Some(Binding::Panel) => self.open_panel(),
             Some(Binding::QuickAdd) => self.begin_quick_add(platform::foreground_window()),
